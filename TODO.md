@@ -14,9 +14,9 @@
 ## Milestone 3 — DuckDB Source & Rustuna Tuner
 - [x] Build `src/deepscout_mimic/duckdb_source.py`: compute player EAS vector + extract 150–300 ambiguous middlegame FENs (+ 50 holdout, game-grouped, `ISS-07` verified).
 - [x] Build `src/deepscout_mimic/tuner.py` using `rustuna` with `ISS-01`, `ISS-02`, and `ISS-03` fixes baked in (13/13 pytest checks passing).
-- [ ] Run **Hostile Judge** pass on `tuner.py` and `duckdb_source.py`.
+- [x] Run **Hostile Judge** pass on `tuner.py` and `duckdb_source.py`.
 - [ ] Benchmark convergence on two contrasting player sets (e.g., Kramnik vs. Kasparov) and verify holdout Centipawn Gap Loss drops vs. Trial #0 baseline.
 
 ## Milestone 4 — Repertoire Modes & Docs
-- [ ] Wire Modes 1–4 CLI entrypoint (Player Emulator, Player Repertoire, Anti-Player Repertoire, Anti-Player Emulator).
-- [ ] Write "Under the Hood" architecture section in `README.md`.
+- [x] Wire Modes 1–4 CLI entrypoint (Player Emulator, Player Repertoire, Anti-Player Repertoire, Anti-Player Emulator) (`src/deepscout_mimic/modes.py`, `src/deepscout_mimic/cli.py`, `deepscout-mimic` script; 16/16 pytest checks passing).
+- [x] Write "Under the Hood" architecture section in `README.md`.

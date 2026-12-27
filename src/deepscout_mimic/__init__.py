@@ -16,6 +16,15 @@ from deepscout_mimic.duckdb_source import (
     load_player_games_from_sqlite,
 )
 from deepscout_mimic.engine_manager import AnalysisResult, EngineManager
+from deepscout_mimic.modes import (
+    AntiEmulatorOutput,
+    EmulatorOutput,
+    RepertoireOutput,
+    run_mode1_player_emulator,
+    run_mode2_player_repertoire,
+    run_mode3_anti_repertoire,
+    run_mode4_anti_emulator,
+)
 from deepscout_mimic.pgn_writer import AnalyzedGame, PGNWriter
 from deepscout_mimic.ply_utils import (
     format_ply_for_display,
@@ -54,9 +63,11 @@ __all__ = [
     "AnalysisConfig",
     "AnalysisResult",
     "AnalyzedGame",
+    "AntiEmulatorOutput",
     "CustomEngineProfile",
     "DatasetSplit",
     "EASStyleVector",
+    "EmulatorOutput",
     "EngineManager",
     "EngineUCISchema",
     "EvalSummary",
@@ -67,6 +78,7 @@ __all__ = [
     "PolyglotWriter",
     "Preset",
     "Priority",
+    "RepertoireOutput",
     "RepertoireWorker",
     "SystemResources",
     "TabiyaStat",
@@ -94,6 +106,10 @@ __all__ = [
     "move_to_ply",
     "parse_uci_option_line",
     "ply_to_move",
+    "run_mode1_player_emulator",
+    "run_mode2_player_repertoire",
+    "run_mode3_anti_repertoire",
+    "run_mode4_anti_emulator",
     "run_tuning",
     "sanitize_user_attrs",
     "should_analyze_position",

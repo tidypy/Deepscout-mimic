@@ -19,5 +19,8 @@ dependencies = [
 [project.optional-dependencies]
 dev = ["pytest>=8.0"]
 
+[project.scripts]
+deepscout-mimic = "deepscout_mimic.cli:main"
+
 [tool.setuptools.packages.find]
 where = ["src"]

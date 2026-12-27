@@ -30,15 +30,52 @@ For human sparring (< 2850 Elo), NNUE strength is counterproductive because neur
 * Imbalance / Liquidation: `Weight_Knights`, `Weight_Bishops`, `Weight_Trades`
 * Native: `Contempt`, `Analysis Contempt`, `UCI_LimitStrength`, `UCI_Elo`
 
-## Stack
-* **Database Source:** DeepScout DuckDB tables (with PGN fallback)
-* **Base Tunable Engine:** Patched Stockfish `SF_classical` (pure HCE, zero NNUE) + universal UCI introspection
-* **Optimizer:** `rustuna` (Python 3.11+, zero runtime dependencies)
-* **Target Integration:** Standalone CLI/sidecar worker first; direct Tauri/Rust integration into DeepScout later
+## Under the Hood
+1. **Patched `SF_classical` (`patches/sf_classical_weights.patch`):**
+   * Exposes all 11 `Weight_*` UCI spin options (`0–200`, default `100`) strictly inside `src/ucioption.cpp` and `src/evaluate.cpp` with zero search/pruning constant modifications.
+   * All weights are stored in `std::atomic<int>` and snapshotted once per `Evaluation<T>`; `on_weight_change` updates weights and calls `TT.clear()` so stale transposition entries never leak across `setoption` calls.
+   * Scaling uses anti-symmetric nearest-integer rounding with an exact `w == 100` short-circuit—verified bit-for-bit identical in `bench` node count (`4,746,616` nodes, 47/47 bestmoves) against unpatched `SF_classical` (`9587eee`).
+   * `Weight_Initiative` re-clamps post-scaling to preserve Stockfish's sign-preservation invariant in `winnable()`; `Weight_KingAttack` / `Weight_KingDefense` and `Weight_Trades` use root-perspective `rootUs` (matching native `Thread::contempt`), with `Weight_Trades > 100` smoothly tapering to zero when clearly down material so a losing side never self-liquidates.
+2. **DuckDB Read-Only Data Layer (`src/deepscout_mimic/duckdb_source.py`):**
+   * Attaches copied DeepScout `.sqlite`/`.lcdb` fixtures via `ATTACH '...' AS db (TYPE SQLITE, READ_ONLY)` inside `try/finally: con.close()` (with a PGN fallback loader).
+   * Filters strictly on SQL metadata (`LOWER(TRIM(...))`, parenthesized `OR`, optional `GameQuality.DERIVED_TIER` join by `GAME_ID` UUID4), decoding `pgn`, raw `bytes` `_DATA_`, `XPV`, and `[SetUp "1"]`/`[FEN "..."]` on-demand in Python.
+   * Performs a game-grouped train/holdout split (`game_id`-disjoint by default) to prevent train/holdout leakage.
+3. **Rustuna Multiprocess Tuner (`src/deepscout_mimic/tuner.py`):**
+   * Coordinates parallel Windows `spawn` workers (`logical_cpus - 2`, `Threads = 1` per worker) over `SQLite3TrialQueue` + `JournalFileStorage`, pre-enqueuing Trial #0 (`all Weight_* = 100`) before spawning.
+   * Enforces manual early-stopping at `< 25%` of training FENs (never pruning Trial #0) and strict RFC 8259 JSON finiteness (`±10000` cp mate clamp, finite missing-score penalties, `math.isfinite()` guards).
+   * Evaluates holdout Centipawn Gap Loss plus Top-1 / Top-3 move agreement and exports DeepScout `UserData/custom_engines.json`-compatible profiles with `UCI_LimitStrength` + `UCI_Elo` applied *after* style tuning.
+4. **4-Mode CLI & Repertoire Builders (`src/deepscout_mimic/modes.py`, `cli.py`, `polyglot_writer.py`):**
+   * Exposes `deepscout-mimic` subcommands (`emulator`, `repertoire`, `anti-repertoire`, `anti-emulator`, `inspect-uci`) with `--json` line output for standalone CLI or DeepScout Tauri/FastAPI sidecar integration.
+   * `PolyglotWriter` deduplicates by Zobrist hash, encodes standard castling as king-captures-rook per Polyglot specification, and sorts entries within each bucket by descending weight.
 
-## Setup (Windows / Python 3.11+)
-```bash
+## Stack
+* **Database Source:** DeepScout SQLite fixtures via DuckDB `READ_ONLY` attach (with PGN fallback)
+* **Base Tunable Engine:** Patched Stockfish `SF_classical` (`9587eee`, pure HCE, zero NNUE) + universal UCI introspection
+* **Optimizer:** `rustuna` (Python 3.11+, zero runtime dependencies)
+* **Target Integration:** Standalone namespaced package (`src/deepscout_mimic/`) + CLI/JSON-lines sidecar; Phase 2 live editable install (`pip install -e`) into DeepScout's `.venv`
+
+## Setup (Windows / Python 3.11+ — Zero-PATH)
+```powershell
 python -m venv .venv
-.venv\Scripts\activate
-pip install python-chess psutil rustuna duckdb
+.\.venv\Scripts\python.exe -m pip install -e ".[dev]"
+.\build_engine.ps1 -Target patched -Arch x86-64-bmi2
+.\.venv\Scripts\python.exe -m pytest -v
+```
+
+## CLI Usage
+```powershell
+# Inspect tunable Weight_* options on the patched binary
+.\.venv\Scripts\deepscout-mimic.exe inspect-uci --engine engines\sf_classical_mimic.exe
+
+# Mode 1: Player Emulator (tune HCE weights + export DeepScout profile JSON)
+.\.venv\Scripts\deepscout-mimic.exe emulator --source samples\games.sqlite --player "Kasparov" --engine engines\sf_classical_mimic.exe --output-dir out\kasparov --elo 2750
+
+# Mode 2: Player Repertoire (frequency-weighted Polyglot .bin book)
+.\.venv\Scripts\deepscout-mimic.exe repertoire --source samples\games.sqlite --player "Kasparov" --output-bin out\kasparov.bin
+
+# Mode 3: Anti-Player Repertoire (counter-repertoire targeting lowest win-rate tabiyas)
+.\.venv\Scripts\deepscout-mimic.exe anti-repertoire --source samples\games.sqlite --player "Kasparov" --output-bin out\anti_kasparov.bin --engine engines\sf_classical_mimic.exe
+
+# Mode 4: Anti-Player Emulator (invert EAS style vector into neutralizing profile JSON)
+.\.venv\Scripts\deepscout-mimic.exe anti-emulator --source samples\games.sqlite --player "Kasparov" --engine engines\sf_classical_mimic.exe --output-dir out\anti_kasparov --elo 2750
 ```
