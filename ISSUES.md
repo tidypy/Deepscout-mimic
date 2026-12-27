@@ -14,17 +14,17 @@
 * **Problem:** `JournalFileStorage` rejects `NaN` and `Infinity`.
 * **Acceptance Check:** Mate scores clamp to `±10000` cp, missing/empty PVs map to a finite penalty, and `math.isfinite()` guards every returned loss and logged attribute. Verified by unit tests passing mate, `None`, and empty-PV fixtures.
 
-### [ISS-04] Legacy Port: `engine_manager.py` `_robust_ping()` Bug
+### [ISS-04] Legacy Port: `engine_manager.py` `_robust_ping()` Bug — RESOLVED
 * **Problem:** Fallback calls non-existent `self.engine.is_ready()` on `chess.engine.SimpleEngine`, raising uncaught `AttributeError`.
-* **Acceptance Check:** Replaced with `self.engine.ping()` retry loop; verified with a mocked slow-init engine test.
+* **Acceptance Check:** Replaced with `self.engine.ping()` retry loop; verified with a mocked slow-init engine test (`tests/test_milestone2.py::test_iss04_robust_ping_retry_without_is_ready`).
 
-### [ISS-05] Legacy Port: In-Place `reconfigure()` & `root_moves` Scoring
+### [ISS-05] Legacy Port: In-Place `reconfigure()` & `root_moves` Scoring — RESOLVED
 * **Problem:** `engine_manager.py` only applies UCI options in `load()` and cannot score a specific human move via `searchmoves`.
-* **Acceptance Check:** `reconfigure(options, clear_hash=True)` updates options without respawning PID; `analyze(..., root_moves=[move])` returns centipawn score for any legal move.
+* **Acceptance Check:** `reconfigure(options, clear_hash=True)` updates options without respawning PID; `analyze(..., root_moves=[move])` returns centipawn score for any legal move (`tests/test_milestone2.py::test_iss05_reconfigure_preserves_pid_and_scores_root_moves`).
 
-### [ISS-06] Legacy Port: Decouple PyQt6 from `worker.py`
+### [ISS-06] Legacy Port: Decouple PyQt6 from `worker.py` — RESOLVED
 * **Problem:** `worker.py` inherits from `QThread` and emits `pyqtSignal`.
-* **Acceptance Check:** Zero `PyQt6`, `PySide6`, or `fastapi` imports anywhere in `src/deepscout_mimic/`; progress/events emit via Python callbacks or JSON lines on `stdout`.
+* **Acceptance Check:** Zero `PyQt6`, `PySide6`, or `fastapi` imports anywhere in `src/deepscout_mimic/`; progress/events emit via Python callbacks or JSON lines on `stdout` (`tests/test_milestone2.py::test_iss06_zero_forbidden_gui_or_web_imports`, `test_iss06_repertoire_worker_headless_callback_and_json_stdout`).
 
 ### [ISS-07] DeepScout SQLite / DuckDB Compatibility Guardrails
 * **Problem:** Proven DeepScout failure modes (`B4`, `B6`, `B9`, `B27`, `B28`, `B43`, `CR-3`, `CR-8`, `P1-1`, `P2-1`, `P3-1`, `DSD-43`, `DSD-56`) include Windows file locks, BLOB regex overhead, `rowid`/`recno` drift, `bytes` vs. `str` decoding, unparenthesized `OR` filters, fake `1500` Elo fallbacks, `*` counted as draws, missing `[FEN]` setup handling, and silent engine fallbacks.

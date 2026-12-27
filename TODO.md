@@ -8,8 +8,8 @@
 - [x] Verify binary check: `uci` output lists all `Weight_*` options; `bench` with all weights at `100` matches unpatched `SF_classical` node count (`4746616`) identically.
 
 ## Milestone 2 — Headless Core & UCI Inspector
-- [ ] Port `engine_manager.py`, `ply_utils.py`, `polyglot_writer.py`, `pgn_writer.py` into `src/` (fixing `ISS-04`, `ISS-05`, `ISS-06`).
-- [ ] Extract headless `src/uci_inspector.py` from `uci_dialog.py` (including Komodo mutex rules for BYO-engine compatibility).
+- [x] Port `engine_manager.py`, `ply_utils.py`, `polyglot_writer.py`, `pgn_writer.py` into `src/deepscout_mimic/` (fixing `ISS-04`, `ISS-05`, `ISS-06`; 9/9 pytest checks passing).
+- [x] Extract headless `src/deepscout_mimic/uci_inspector.py` from `uci_dialog.py` (including Komodo mutex rules for BYO-engine compatibility).
 
 ## Milestone 3 — DuckDB Source & Rustuna Tuner
 - [ ] Build `src/duckdb_source.py`: compute player EAS vector + extract 150–300 ambiguous middlegame FENs (+ 50 holdout).
