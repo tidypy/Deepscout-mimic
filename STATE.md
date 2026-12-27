@@ -8,7 +8,7 @@
   - [x] 2. Clone `SF_classical` (`9587eee`) and draft `patches/sf_classical_weights.patch` (`git apply --check` passed).
   - [x] 3. Scaffold `src/deepscout_mimic/` + `pyproject.toml` (`pydantic>=2.6.0` included), create `.venv/`, install editable (`pip install -e .`).
   - [x] 4. Unpack portable `w64devkit` v2.12.1 (GCC 16.2.0 / Make 4.4.1) into `tools/w64devkit/` and build unpatched baseline `engines/sf_classical_base.exe`.
-  - [ ] 5. Run **Hostile Judge** pass on `patches/sf_classical_weights.patch` (different model family) before building/benchmarking patched binary.
+  - [~] 5. Resolve Hostile Judge v1 findings (`1 HIGH` + `2 MED` + `3 LOW` fixed in `patches/sf_classical_weights.patch` v2) and re-verify before building patched binary.
 * **Build:** `.\build_engine.ps1 -Target baseline -Arch x86-64-bmi2` | Status: `VERIFIED` (Nodes searched: `4746616`, 1903 ms, 2494280 nps)
 
 ## Locked Decisions

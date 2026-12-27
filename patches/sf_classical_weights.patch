@@ -1,144 +1,229 @@
 diff --git a/src/evaluate.cpp b/src/evaluate.cpp
-index b34d82f..8efb3bb 100644
+index b34d82f..94076de 100644
 --- a/src/evaluate.cpp
 +++ b/src/evaluate.cpp
-@@ -29,6 +29,47 @@
+@@ -19,6 +19,7 @@
+ */
+ 
+ #include <algorithm>
++#include <atomic>
+ #include <cassert>
+ #include <cstring>   // For std::memset
+ #include <iomanip>
+@@ -29,6 +30,74 @@
  #include "material.h"
  #include "pawns.h"
  #include "thread.h"
 +#include "uci.h"
 +
 +namespace {
-+  // Cached HCE style multipliers (0-200, default 100 = bit-exact unpatched).
-+  // Updated via Eval::update_weights() when any Weight_* UCI option changes.
-+  int wPawns       = 100;
-+  int wMobility    = 100;
-+  int wSpace       = 100;
-+  int wThreats     = 100;
-+  int wPassed      = 100;
-+  int wInitiative  = 100;
-+  int wKingAttack  = 100;
-+  int wKingDefense = 100;
-+  int wKnights     = 100;
-+  int wBishops     = 100;
-+  int wTrades      = 100;
++
++  // Atomic HCE style multipliers (0-200, default 100 = bit-exact unpatched).
++  // Written on the UCI thread via Eval::update_weights() between searches and
++  // snapshotted once per Evaluation<T> with relaxed atomic loads.
++  std::atomic<int> gWeightPawns      {100};
++  std::atomic<int> gWeightMobility   {100};
++  std::atomic<int> gWeightSpace      {100};
++  std::atomic<int> gWeightThreats    {100};
++  std::atomic<int> gWeightPassed     {100};
++  std::atomic<int> gWeightInitiative {100};
++  std::atomic<int> gWeightKingAttack {100};
++  std::atomic<int> gWeightKingDefense{100};
++  std::atomic<int> gWeightKnights    {100};
++  std::atomic<int> gWeightBishops    {100};
++  std::atomic<int> gWeightTrades     {100};
++
++  struct StyleWeights {
++    int pawns, mobility, space, threats, passed, initiative;
++    int kingAttack, kingDefense, knights, bishops, trades;
++
++    static StyleWeights load() {
++      constexpr auto R = std::memory_order_relaxed;
++      return {
++        gWeightPawns.load(R),       gWeightMobility.load(R),
++        gWeightSpace.load(R),       gWeightThreats.load(R),
++        gWeightPassed.load(R),      gWeightInitiative.load(R),
++        gWeightKingAttack.load(R),  gWeightKingDefense.load(R),
++        gWeightKnights.load(R),     gWeightBishops.load(R),
++        gWeightTrades.load(R)
++      };
++    }
++  };
++
++  // Symmetric nearest-integer percentage scaling; exact no-op at w == 100.
++  inline int scale_int(int v, int w) {
++    if (w == 100)
++        return v;
++    int prod = v * w;
++    return (prod >= 0 ? prod + 50 : prod - 50) / 100;
++  }
 +
 +  inline Score scale_score(Score s, int w) {
-+    return w == 100 ? s : make_score(mg_value(s) * w / 100, eg_value(s) * w / 100);
++    return w == 100 ? s : make_score(scale_int(mg_value(s), w), scale_int(eg_value(s), w));
 +  }
 +
-+  inline int scale_int(int v, int w) {
-+    return w == 100 ? v : v * w / 100;
-+  }
-+}
++} // namespace
 +
 +namespace Eval {
++
 +  void update_weights() {
-+    wPawns       = int(Options["Weight_Pawns"]);
-+    wMobility    = int(Options["Weight_Mobility"]);
-+    wSpace       = int(Options["Weight_Space"]);
-+    wThreats     = int(Options["Weight_Threats"]);
-+    wPassed      = int(Options["Weight_Passed"]);
-+    wInitiative  = int(Options["Weight_Initiative"]);
-+    wKingAttack  = int(Options["Weight_KingAttack"]);
-+    wKingDefense = int(Options["Weight_KingDefense"]);
-+    wKnights     = int(Options["Weight_Knights"]);
-+    wBishops     = int(Options["Weight_Bishops"]);
-+    wTrades      = int(Options["Weight_Trades"]);
++    constexpr auto R = std::memory_order_relaxed;
++    gWeightPawns.store(int(Options["Weight_Pawns"]), R);
++    gWeightMobility.store(int(Options["Weight_Mobility"]), R);
++    gWeightSpace.store(int(Options["Weight_Space"]), R);
++    gWeightThreats.store(int(Options["Weight_Threats"]), R);
++    gWeightPassed.store(int(Options["Weight_Passed"]), R);
++    gWeightInitiative.store(int(Options["Weight_Initiative"]), R);
++    gWeightKingAttack.store(int(Options["Weight_KingAttack"]), R);
++    gWeightKingDefense.store(int(Options["Weight_KingDefense"]), R);
++    gWeightKnights.store(int(Options["Weight_Knights"]), R);
++    gWeightBishops.store(int(Options["Weight_Bishops"]), R);
++    gWeightTrades.store(int(Options["Weight_Trades"]), R);
 +  }
-+}
++
++} // namespace Eval
  
  namespace Trace {
  
-@@ -417,7 +458,7 @@ namespace {
-     const Square ksq = pos.square<KING>(Us);
+@@ -169,7 +238,14 @@ namespace {
  
-     // Init the score with king shelter and enemy pawns storm
--    Score score = pe->king_safety<Us>(pos);
-+    Score score = scale_score(pe->king_safety<Us>(pos), wKingDefense);
+   public:
+     Evaluation() = delete;
+-    explicit Evaluation(const Position& p) : pos(p) {}
++    explicit Evaluation(const Position& p)
++      : pos(p),
++        weights(StyleWeights::load()),
++        // Root-perspective side (matches Stockfish's native Thread::contempt contract:
++        // fixed to rootPos.side_to_move() throughout a search; pos.side_to_move() in trace).
++        rootUs((T == NO_TRACE && p.this_thread() && !p.this_thread()->rootMoves.empty())
++               ? p.this_thread()->rootPos.side_to_move()
++               : p.side_to_move()) {}
+     Evaluation& operator=(const Evaluation&) = delete;
+     Value value();
  
-     // Attacked squares defended at most once by our queen or king
-     weak =  attackedBy[Them][ALL_PIECES]
-@@ -486,14 +527,14 @@ namespace {
+@@ -183,6 +259,8 @@ namespace {
+     Value winnable(Score score) const;
  
-     // Transform the kingDanger units into a Score, and subtract it from the evaluation
-     if (kingDanger > 100)
--        score -= make_score(kingDanger * kingDanger / 4096, kingDanger / 16);
-+        score -= scale_score(make_score(kingDanger * kingDanger / 4096, kingDanger / 16), wKingAttack);
+     const Position& pos;
++    const StyleWeights weights;
++    const Color rootUs;
+     Material::Entry* me;
+     Pawns::Entry* pe;
+     Bitboard mobilityArea[COLOR_NB];
+@@ -395,6 +473,11 @@ namespace {
+                 score += QueenInfiltration;
+         }
+     }
++    if (Pt == KNIGHT)
++        score = scale_score(score, weights.knights);
++    else if (Pt == BISHOP)
++        score = scale_score(score, weights.bishops);
++
+     if (T)
+         Trace::add(Pt, Us, score);
  
-     // Penalty when our king is on a pawnless flank
-     if (!(pos.pieces(PAWN) & KingFlank[file_of(ksq)]))
--        score -= PawnlessFlank;
-+        score -= scale_score(PawnlessFlank, wKingDefense);
- 
+@@ -495,6 +578,11 @@ namespace {
      // Penalty if king flank is under attack, potentially moving toward the king
--    score -= FlankAttacks * kingFlankAttack;
-+    score -= scale_score(FlankAttacks * kingFlankAttack, wKingAttack);
+     score -= FlankAttacks * kingFlankAttack;
  
++    // Asymmetric root-perspective king safety: scale own king's total safety
++    // (shelter + danger + flank) by Weight_KingDefense, and opponent king's
++    // total safety by Weight_KingAttack.
++    score = scale_score(score, Us == rootUs ? weights.kingDefense : weights.kingAttack);
++
      if (T)
          Trace::add(KING, Us, score);
-@@ -768,8 +809,8 @@ namespace {
+ 
+@@ -596,6 +684,8 @@ namespace {
+         score += SliderOnQueen * popcount(b & safe & attackedBy2[Us]) * (1 + queenImbalance);
+     }
+ 
++    score = scale_score(score, weights.threats);
++
+     if (T)
+         Trace::add(THREAT, Us, score);
+ 
+@@ -687,6 +777,8 @@ namespace {
+         score += bonus - PassedFile * edge_distance(file_of(s));
+     }
+ 
++    score = scale_score(score, weights.passed);
++
+     if (T)
+         Trace::add(PASSED, Us, score);
+ 
+@@ -724,7 +816,7 @@ namespace {
+ 
+     int bonus = popcount(safe) + popcount(behind & safe & ~attackedBy[Them][ALL_PIECES]);
+     int weight = pos.count<ALL_PIECES>(Us) - 3 + std::min(pe->blocked_count(), 9);
+-    Score score = make_score(bonus * weight * weight / 16, 0);
++    Score score = scale_score(make_score(bonus * weight * weight / 16, 0), weights.space);
+ 
+     if (T)
+         Trace::add(SPACE, Us, score);
+@@ -768,8 +860,11 @@ namespace {
      // Now apply the bonus: note that we find the attacking side by extracting the
      // sign of the midgame or endgame values, and that we carefully cap the bonus
      // so that the midgame and endgame scores do not change sign after the bonus.
 -    int u = ((mg > 0) - (mg < 0)) * Utility::clamp(complexity + 50, -abs(mg), 0);
 -    int v = ((eg > 0) - (eg < 0)) * std::max(complexity, -abs(eg));
-+    int u = scale_int(((mg > 0) - (mg < 0)) * Utility::clamp(complexity + 50, -abs(mg), 0), wInitiative);
-+    int v = scale_int(((eg > 0) - (eg < 0)) * std::max(complexity, -abs(eg)), wInitiative);
++    // Re-clamp after Weight_Initiative scaling so mg + u and eg + v never flip sign.
++    int rawU = Utility::clamp(complexity + 50, -abs(mg), 0);
++    int rawV = std::max(complexity, -abs(eg));
++    int u = ((mg > 0) - (mg < 0)) * Utility::clamp(scale_int(rawU, weights.initiative), -abs(mg), 0);
++    int v = ((eg > 0) - (eg < 0)) * std::max(scale_int(rawV, weights.initiative), -abs(eg));
  
      mg += u;
      eg += v;
-@@ -841,7 +882,7 @@ namespace {
+@@ -841,7 +936,24 @@ namespace {
  
      // Probe the pawn hash table
      pe = Pawns::probe(pos);
 -    score += pe->pawn_score(WHITE) - pe->pawn_score(BLACK);
-+    score += scale_score(pe->pawn_score(WHITE) - pe->pawn_score(BLACK), wPawns);
++    score += scale_score(pe->pawn_score(WHITE), weights.pawns)
++           - scale_score(pe->pawn_score(BLACK), weights.pawns);
++
++    // Root-perspective liquidation preference (applied before LazyThreshold1 so it
++    // is path-independent). Measures opponent non-pawn material removed from startpos
++    // so unilateral sacrifices by rootUs gain zero bonus. Capped to ~58 cp MG / ~29 cp EG
++    // (make_score(bias, bias / 2), matching native Contempt taper so trade incentive
++    // increases monotonically across phase decay without distorting drawn endgames).
++    if (weights.trades != 100)
++    {
++        constexpr int MaxSideNPM = QueenValueMg + 2 * RookValueMg
++                                 + 2 * BishopValueMg + 2 * KnightValueMg;
++        int enemyTraded = std::max(0, MaxSideNPM - int(pos.non_pawn_material(~rootUs)));
++        int prod = (weights.trades - 100) * enemyTraded;
++        int bias = (prod >= 0 ? prod + 3200 : prod - 3200) / 6400;
++        Score tradeScore = make_score(bias, bias / 2);
++        score += (rootUs == WHITE ? tradeScore : -tradeScore);
++    }
  
      // Early exit if score is high
      auto lazy_skip = [&](Value lazyThreshold) {
-@@ -857,24 +898,35 @@ namespace {
- 
-     // Pieces evaluated first (also populates attackedBy, attackedBy2).
-     // Note that the order of evaluation of the terms is left unspecified.
--    score +=  pieces<WHITE, KNIGHT>() - pieces<BLACK, KNIGHT>()
--            + pieces<WHITE, BISHOP>() - pieces<BLACK, BISHOP>()
-+    score +=  scale_score(pieces<WHITE, KNIGHT>() - pieces<BLACK, KNIGHT>(), wKnights)
-+            + scale_score(pieces<WHITE, BISHOP>() - pieces<BLACK, BISHOP>(), wBishops)
+@@ -862,7 +974,8 @@ namespace {
              + pieces<WHITE, ROOK  >() - pieces<BLACK, ROOK  >()
              + pieces<WHITE, QUEEN >() - pieces<BLACK, QUEEN >();
  
 -    score += mobility[WHITE] - mobility[BLACK];
-+    score += scale_score(mobility[WHITE] - mobility[BLACK], wMobility);
++    score += scale_score(mobility[WHITE], weights.mobility)
++           - scale_score(mobility[BLACK], weights.mobility);
  
      // More complex interactions that require fully populated attack bitboards
      score +=  king<   WHITE>() - king<   BLACK>()
--            + passed< WHITE>() - passed< BLACK>();
-+            + scale_score(passed< WHITE>() - passed< BLACK>(), wPassed);
+@@ -883,8 +996,10 @@ make_v:
+     {
+         Trace::add(MATERIAL, pos.psq_score());
+         Trace::add(IMBALANCE, me->imbalance());
+-        Trace::add(PAWN, pe->pawn_score(WHITE), pe->pawn_score(BLACK));
+-        Trace::add(MOBILITY, mobility[WHITE], mobility[BLACK]);
++        Trace::add(PAWN, scale_score(pe->pawn_score(WHITE), weights.pawns),
++                         scale_score(pe->pawn_score(BLACK), weights.pawns));
++        Trace::add(MOBILITY, scale_score(mobility[WHITE], weights.mobility),
++                             scale_score(mobility[BLACK], weights.mobility));
+     }
  
-     if (lazy_skip(LazyThreshold2))
-         goto make_v;
- 
--    score +=  threats<WHITE>() - threats<BLACK>()
--            + space<  WHITE>() - space<  BLACK>();
-+    score +=  scale_score(threats<WHITE>() - threats<BLACK>(), wThreats)
-+            + scale_score(space<  WHITE>() - space<  BLACK>(), wSpace);
- 
- make_v:
-+    // Trade/liquidation bias: when Weight_Trades > 100, reward lower non-pawn
-+    // material when ahead (and penalize it when behind); < 100 keeps pieces on.
-+    if (wTrades != 100)
-+    {
-+        constexpr int MaxNonPawn = 2 * (QueenValueMg + 2 * RookValueMg
-+                                      + 2 * BishopValueMg + 2 * KnightValueMg);
-+        int sign = (mg_value(score) > 0) - (mg_value(score) < 0);
-+        int remaining = std::max(0, MaxNonPawn - int(pos.non_pawn_material()));
-+        int bias = sign * (wTrades - 100) * remaining / 1024;
-+        score += make_score(bias, bias);
-+    }
-     // Derive single value from mg and eg parts of score
-     Value v = winnable(score);
- 
+     // Evaluation grain
 diff --git a/src/ucioption.cpp b/src/ucioption.cpp
 index ef54ef4..4335974 100644
 --- a/src/ucioption.cpp
