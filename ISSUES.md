@@ -24,4 +24,8 @@
 
 ### [ISS-06] Legacy Port: Decouple PyQt6 from `worker.py`
 * **Problem:** `worker.py` inherits from `QThread` and emits `pyqtSignal`.
-* **Acceptance Check:** Zero `PyQt6` imports anywhere in `src/`; progress/events emit via Python callbacks or JSON lines on `stdout`.
+* **Acceptance Check:** Zero `PyQt6`, `PySide6`, or `fastapi` imports anywhere in `src/deepscout_mimic/`; progress/events emit via Python callbacks or JSON lines on `stdout`.
+
+### [ISS-07] DeepScout SQLite / DuckDB Compatibility Guardrails
+* **Problem:** Proven DeepScout failure modes (`B4`, `B6`, `B9`, `B27`, `B28`, `B43`, `CR-3`, `CR-8`, `P1-1`, `P2-1`, `P3-1`, `DSD-43`, `DSD-56`) include Windows file locks, BLOB regex overhead, `rowid`/`recno` drift, `bytes` vs. `str` decoding, unparenthesized `OR` filters, fake `1500` Elo fallbacks, `*` counted as draws, missing `[FEN]` setup handling, and silent engine fallbacks.
+* **Acceptance Check:** `duckdb_source.py` attaches copied SQLite fixtures via `READ_ONLY` in `try/finally: con.close()`, filters metadata in DuckDB without `_DATA_` regex casts, decodes `_DATA_` (`bytes`/`str`) on-demand in Python, keys on `GAME_ID` UUID4, uses parameterized `LOWER(TRIM(...))` SQL with parenthesized `OR` clauses, skips `"*"` results / fake `1500` defaults, respects `DERIVED_TIER` and `[SetUp "1"]`/`[FEN]`, and `engine_manager.py` fails loudly if `uciok` is not received. Verified by unit tests.

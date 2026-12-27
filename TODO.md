@@ -2,10 +2,10 @@
 
 ## Milestone 1 — Repo & Engine Foundation
 - [x] Initialize `deepscout-mimic` git repo with `.gitignore`, `README.md`, `AGENTS.md`, `STATE.md`, `ISSUES.md`, `TODO.md`.
-- [ ] Clone `SF_classical` (`9587eee`) locally and verify baseline MSYS2 MinGW64 build (`make -j profile-build ARCH=x86-64-bmi2 COMP=mingw`). *(Cloned at `9587eee`; MSYS2 not installed yet.)*
+- [x] Clone `SF_classical` (`9587eee`) locally and verify baseline build (`.\build_engine.ps1 -Target baseline -Arch x86-64-bmi2` via portable `tools/w64devkit/`; `bench` = `4746616` nodes).
 - [x] Author `patches/sf_classical_weights.patch` (`src/ucioption.cpp` + `src/evaluate.cpp`) exposing the `Weight_*` spin options.
 - [ ] Run **Hostile Judge** pass (different model family) on `sf_classical_weights.patch` before compiling.
-- [ ] Verify binary check: `uci` output lists all `Weight_*` options; `bench` with all weights at `100` matches unpatched `SF_classical` node count identically.
+- [ ] Verify binary check: `uci` output lists all `Weight_*` options; `bench` with all weights at `100` matches unpatched `SF_classical` node count (`4746616`) identically.
 
 ## Milestone 2 — Headless Core & UCI Inspector
 - [ ] Port `engine_manager.py`, `ply_utils.py`, `polyglot_writer.py`, `pgn_writer.py` into `src/` (fixing `ISS-04`, `ISS-05`, `ISS-06`).

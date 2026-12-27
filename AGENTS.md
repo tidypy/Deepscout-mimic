@@ -10,7 +10,8 @@ Companion module for **DeepScout Chess GUI** (Tauri/Rust + DuckDB + Python sidec
 ## Locked Stack & Rules
 * **Engine Base:** Stockfish `SF_classical` (tag `SF_classical`, commit `9587eee`) — pure HCE, zero NNUE, intact `Contempt` and `UCI_Elo`.
 * **Optimizer:** `rustuna` (Python 3.11+, zero runtime deps).
-* **Environment:** Windows (Acer A16 gaming laptop), MSYS2 MinGW64 for C++ builds. (Linux fallback if ever needed: Lubuntu.)
+* **Environment:** Windows (Acer A16 gaming laptop), self-contained zero-PATH `.venv/` + portable `tools/w64devkit/` for C++ builds. (MSYS2 / Linux fallback optional.)
+* **Package Layout:** Namespaced `src/deepscout_mimic/` with `pyproject.toml` (`pip install -e .`). Separate `.venv`s, zero `../` or `sys.path` imports. Test against copied `.sqlite` fixtures, never DeepScout's live DB.
 * **Documentation Discipline:** No ad-hoc `.md` files. Only maintain `README.md`, `AGENTS.md`, `STATE.md`, `ISSUES.md`, `TODO.md`.
 * **No Excuse Comments:** Use binary, verifiable acceptance checks. Never leave comments explaining away skipped requirements.
 * **Task Planning:** Always include a Suggested Model & Reasoning level per task.

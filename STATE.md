@@ -1,14 +1,15 @@
 # STATE.md — `deepscout-mimic`
 
-* **Phase:** 1 — Repo & Engine Foundation
+* **Phase:** 1 — Repo & Engine Foundation (Baseline Verified; Patched Binary Held for Hostile Judge)
 * **Branch:** `main`
-* **Goal:** Clean scaffold committed; clone `SF_classical` and draft `patches/sf_classical_weights.patch`.
+* **Goal:** Zero-PATH `.venv/` + portable `tools/w64devkit/` verified; baseline `SF_classical` built; awaiting Hostile Judge review on `patches/sf_classical_weights.patch`.
 * **Plan:**
-  - [x] 1. Rename `AGENT.md` → `AGENTS.md`, fix MD fences, create `.gitignore`, fold `DESIGN.md` into `README.md`, delete `proposed arch read.txt`.
-  - [x] 2. Initialize git repo, link remote `origin`, commit scaffold (`18b1efb`).
-  - [x] 3. Clone `SF_classical` (`9587eee`) into `Stockfish/` and draft `patches/sf_classical_weights.patch` (`git apply --check` passed).
-  - [ ] 4. Run **Hostile Judge** review on `patches/sf_classical_weights.patch`, install MSYS2 MinGW64, and verify baseline vs. patched `bench` node count.
-* **Build:** `make -j profile-build ARCH=x86-64-bmi2 COMP=mingw` | Status: `NOT_RUN` (MSYS2 MinGW64 not installed yet)
+  - [x] 1. Normalize docs (`AGENTS.md`, `README.md`, `ISSUES.md`, `STATE.md`, `TODO.md`, `.gitignore`).
+  - [x] 2. Clone `SF_classical` (`9587eee`) and draft `patches/sf_classical_weights.patch` (`git apply --check` passed).
+  - [x] 3. Scaffold `src/deepscout_mimic/` + `pyproject.toml` (`pydantic>=2.6.0` included), create `.venv/`, install editable (`pip install -e .`).
+  - [x] 4. Unpack portable `w64devkit` v2.12.1 (GCC 16.2.0 / Make 4.4.1) into `tools/w64devkit/` and build unpatched baseline `engines/sf_classical_base.exe`.
+  - [ ] 5. Run **Hostile Judge** pass on `patches/sf_classical_weights.patch` (different model family) before building/benchmarking patched binary.
+* **Build:** `.\build_engine.ps1 -Target baseline -Arch x86-64-bmi2` | Status: `VERIFIED` (Nodes searched: `4746616`, 1903 ms, 2494280 nps)
 
 ## Locked Decisions
 * **No NNUE:** Pure HCE via `SF_classical` (`9587eee`) exposing 11 `Weight_*` UCI spin options (`0–200`, default `100`):
@@ -16,22 +17,27 @@
   * Asymmetric King Safety: `Weight_KingAttack`, `Weight_KingDefense`
   * Imbalance / Liquidation: `Weight_Knights`, `Weight_Bishops`, `Weight_Trades`
   * Native: `Contempt`, `Analysis Contempt`, `UCI_LimitStrength`, `UCI_Elo`
+* **Zero-PATH Self-Contained Layout:** `.venv/` (Python 3.12, editable `deepscout-mimic`), `tools/w64devkit/` (portable C++ toolchain), `engines/` (binaries). All gitignored.
+* **No Cross-Repo Mingling:** `src/deepscout_mimic/` is pure Python (`zero PyQt6/PySide6/fastapi`), reads copied `.sqlite` fixtures via DuckDB `READ_ONLY` attach (`ISS-07`), and outputs `custom_engines.json`-compatible profiles + Polyglot `.bin` books.
 * **Loss Function:** Smooth Centipawn Gap Loss at shallow fixed depth (depth 7–8) on 150–300 ambiguous middlegame FENs (+ 50 holdout FENs):
   `Loss = mean(max(0, eval(engine_best) - eval(player_move)))`
-* **Legacy Reuse:** Port headless modules from `KomodoED-Tidypy-Chess-Repertoire-Builder` (`engine_manager.py`, `ply_utils.py`, `polyglot_writer.py`, `pgn_writer.py`). Drop `PyQt6` and `qt-material`.
 
 ## Planned Layout
 ```text
 deepscout-mimic/
+├── pyproject.toml
+├── build_engine.ps1
 ├── src/
-│   ├── engine_manager.py
-│   ├── uci_inspector.py
-│   ├── duckdb_source.py
-│   ├── tuner.py
-│   ├── repertoire_worker.py
-│   ├── polyglot_writer.py
-│   ├── pgn_writer.py
-│   └── ply_utils.py
+│   └── deepscout_mimic/
+│       ├── __init__.py
+│       ├── engine_manager.py
+│       ├── uci_inspector.py
+│       ├── duckdb_source.py
+│       ├── tuner.py
+│       ├── repertoire_worker.py
+│       ├── polyglot_writer.py
+│       ├── pgn_writer.py
+│       └── ply_utils.py
 ├── patches/
 │   └── sf_classical_weights.patch
 ├── AGENTS.md
