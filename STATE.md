@@ -5,10 +5,10 @@
 * **Goal:** Clean scaffold committed; clone `SF_classical` and draft `patches/sf_classical_weights.patch`.
 * **Plan:**
   - [x] 1. Rename `AGENT.md` → `AGENTS.md`, fix MD fences, create `.gitignore`, fold `DESIGN.md` into `README.md`, delete `proposed arch read.txt`.
-  - [~] 2. Initialize git repo, link remote `origin`, commit scaffold.
-  - [ ] 3. Clone `SF_classical` (`9587eee`) and draft `patches/sf_classical_weights.patch`.
-  - [ ] 4. Install/verify MSYS2 MinGW64 and run baseline + patched `bench` verification.
-* **Build:** `make -j profile-build ARCH=x86-64-bmi2 COMP=mingw` | Status: `NOT_RUN`
+  - [x] 2. Initialize git repo, link remote `origin`, commit scaffold (`18b1efb`).
+  - [x] 3. Clone `SF_classical` (`9587eee`) into `Stockfish/` and draft `patches/sf_classical_weights.patch` (`git apply --check` passed).
+  - [ ] 4. Run **Hostile Judge** review on `patches/sf_classical_weights.patch`, install MSYS2 MinGW64, and verify baseline vs. patched `bench` node count.
+* **Build:** `make -j profile-build ARCH=x86-64-bmi2 COMP=mingw` | Status: `NOT_RUN` (MSYS2 MinGW64 not installed yet)
 
 ## Locked Decisions
 * **No NNUE:** Pure HCE via `SF_classical` (`9587eee`) exposing 11 `Weight_*` UCI spin options (`0–200`, default `100`):

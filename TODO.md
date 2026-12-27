@@ -1,9 +1,9 @@
 # TODO.md — `deepscout-mimic`
 
 ## Milestone 1 — Repo & Engine Foundation
-- [ ] Initialize `deepscout-mimic` git repo with `.gitignore`, `README.md`, `AGENTS.md`, `STATE.md`, `ISSUES.md`, `TODO.md`.
-- [ ] Clone `SF_classical` (`9587eee`) locally and verify baseline MSYS2 MinGW64 build (`make -j profile-build ARCH=x86-64-bmi2 COMP=mingw`).
-- [ ] Author `patches/sf_classical_weights.patch` (`src/ucioption.cpp` + `src/evaluate.cpp`) exposing the `Weight_*` spin options.
+- [x] Initialize `deepscout-mimic` git repo with `.gitignore`, `README.md`, `AGENTS.md`, `STATE.md`, `ISSUES.md`, `TODO.md`.
+- [ ] Clone `SF_classical` (`9587eee`) locally and verify baseline MSYS2 MinGW64 build (`make -j profile-build ARCH=x86-64-bmi2 COMP=mingw`). *(Cloned at `9587eee`; MSYS2 not installed yet.)*
+- [x] Author `patches/sf_classical_weights.patch` (`src/ucioption.cpp` + `src/evaluate.cpp`) exposing the `Weight_*` spin options.
 - [ ] Run **Hostile Judge** pass (different model family) on `sf_classical_weights.patch` before compiling.
 - [ ] Verify binary check: `uci` output lists all `Weight_*` options; `bench` with all weights at `100` matches unpatched `SF_classical` node count identically.
 
