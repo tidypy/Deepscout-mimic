@@ -12,8 +12,8 @@
 - [x] Extract headless `src/deepscout_mimic/uci_inspector.py` from `uci_dialog.py` (including Komodo mutex rules for BYO-engine compatibility).
 
 ## Milestone 3 — DuckDB Source & Rustuna Tuner
-- [ ] Build `src/duckdb_source.py`: compute player EAS vector + extract 150–300 ambiguous middlegame FENs (+ 50 holdout).
-- [ ] Build `src/tuner.py` using `rustuna` with `ISS-01`, `ISS-02`, and `ISS-03` fixes baked in.
+- [x] Build `src/deepscout_mimic/duckdb_source.py`: compute player EAS vector + extract 150–300 ambiguous middlegame FENs (+ 50 holdout, game-grouped, `ISS-07` verified).
+- [x] Build `src/deepscout_mimic/tuner.py` using `rustuna` with `ISS-01`, `ISS-02`, and `ISS-03` fixes baked in (13/13 pytest checks passing).
 - [ ] Run **Hostile Judge** pass on `tuner.py` and `duckdb_source.py`.
 - [ ] Benchmark convergence on two contrasting player sets (e.g., Kramnik vs. Kasparov) and verify holdout Centipawn Gap Loss drops vs. Trial #0 baseline.
 

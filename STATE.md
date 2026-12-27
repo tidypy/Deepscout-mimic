@@ -1,12 +1,12 @@
 # STATE.md — `deepscout-mimic`
 
-* **Phase:** 3 — DuckDB Source & Rustuna Tuner (Milestone 2 Complete)
+* **Phase:** 3 — DuckDB Source & Rustuna Tuner (Ready for Hostile Judge Pass)
 * **Branch:** `main`
-* **Goal:** Milestone 2 verified (9/9 pytest checks passing in 1.09s: `ISS-04`, `ISS-05`, `ISS-06`, Polyglot castling/frequency sort, UCI inspector + Komodo mutex). Ready for Milestone 3 (`duckdb_source.py` + `tuner.py`).
+* **Goal:** `src/deepscout_mimic/duckdb_source.py` (`ISS-07`) and `src/deepscout_mimic/tuner.py` (`ISS-01`, `ISS-02`, `ISS-03`) implemented and verified (13/13 pytest checks in 2.06s). Flagged for **Hostile Judge** pass before benchmark tuning & Milestone 4 CLI.
 * **Plan:**
   - [x] 1. Milestone 1 complete (`sf_classical_mimic.exe` verified `4746616` bench nodes, Hostile Judge approved).
-  - [x] 2. Port `config.py`, `ply_utils.py`, `polyglot_writer.py` (with Polyglot king-captures-rook castling fix & descending weight sort), and `pgn_writer.py` into `src/deepscout_mimic/`.
-  - [x] 3. Port `engine_manager.py` (`ISS-04` `ping()` retry loop; `ISS-05` live `reconfigure()` same-PID + `root_moves`), `uci_inspector.py` (Pydantic UCI schema + Komodo mutex), and `repertoire_worker.py` (`ISS-06` pure Python callbacks + JSON-lines stdout, `[SetUp]/[FEN]` aware).
-  - [x] 4. Verify binary acceptance suite (`tests/test_milestone2.py`: 9/9 passed).
-  - [ ] 5. Milestone 3: Build `src/deepscout_mimic/duckdb_source.py` (`ISS-07`) and `src/deepscout_mimic/tuner.py` (`ISS-01..03`), then run Hostile Judge review.
-* **Build:** `.venv\Scripts\python.exe -m pytest -v` | Status: `VERIFIED` (9 passed in 1.09s)
+  - [x] 2. Milestone 2 complete (9/9 pytest checks: `ISS-04`, `ISS-05`, `ISS-06`, Polyglot castling fix, UCI inspector).
+  - [x] 3. Milestone 3A complete: `src/deepscout_mimic/duckdb_source.py` (DuckDB `READ_ONLY` SQLite attach via `information_schema`, `GAME_ID` tier gating, `bytes` `_DATA_`/XPV/PGN/FEN support, EAS vector + Mode 4 anti-weights, Zobrist tabiyas, game-grouped middlegame FEN split).
+  - [x] 4. Milestone 3B complete: `src/deepscout_mimic/tuner.py` (`ISS-01` manual early-stopping `< 25%`, `ISS-02` 2-worker Windows `spawn` `SQLite3TrialQueue` + Trial #0 enqueue, `ISS-03` strict finite JSON guards, holdout Top-1/Top-3 eval, DeepScout `custom_engines.json` export).
+  - [ ] 5. Run **Hostile Judge** pass (different model family) on `duckdb_source.py` and `tuner.py`, then benchmark contrasting players and wire Milestone 4 Modes 1–4 CLI.
+* **Build:** `.venv\Scripts\python.exe -m pytest -v` | Status: `VERIFIED` (13 passed in 2.06s)

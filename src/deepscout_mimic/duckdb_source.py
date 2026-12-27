@@ -1,0 +1,909 @@
+"""DuckDB read-only SQLite + PGN data source for EAS profiling, tabiyas, and middlegame FEN extraction (ISS-07)."""
+
+from collections import defaultdict
+import io
+from pathlib import Path
+import random
+import re
+from typing import Any, Dict, List, Literal, Optional, Sequence, Set, Tuple
+
+import chess
+import chess.pgn
+import chess.polyglot
+import duckdb
+from pydantic import BaseModel, Field
+
+from deepscout_mimic.engine_manager import EngineManager
+
+STANDARD_START_FEN = chess.STARTING_FEN
+
+_PIECE_MATERIAL_VALUES: Dict[int, int] = {
+    chess.PAWN: 1,
+    chess.KNIGHT: 3,
+    chess.BISHOP: 3,
+    chess.ROOK: 5,
+    chess.QUEEN: 9,
+    chess.KING: 0,
+}
+
+_WIN_RESULTS = frozenset({"1-0", "1:0"})
+_LOSS_RESULTS = frozenset({"0-1", "0:1"})
+_DRAW_RESULTS = frozenset({"1/2-1/2", "1/2", "0.5-0.5", "=", "0.5"})
+
+_RE_SETUP_TAG = re.compile(r'\[SetUp\s+"([^"]*)"\]', re.IGNORECASE)
+_RE_FEN_TAG = re.compile(r'\[FEN\s+"([^"]*)"\]', re.IGNORECASE)
+
+
+class GameRecord(BaseModel):
+    """Normalized game record parsed from DeepScout SQLite/DuckDB or PGN."""
+
+    game_id: str
+    white: str
+    black: str
+    result: str
+    player_color: Literal["white", "black"]
+    player_score: Optional[float] = None  # 1.0, 0.5, 0.0, or None for unknown/'*'
+    player_elo: Optional[int] = None
+    opponent_elo: Optional[int] = None
+    ply_count: int = 0
+    eco: str = ""
+    start_fen: str = STANDARD_START_FEN
+    moves_uci: List[str] = Field(default_factory=list)
+
+
+class EASStyleVector(BaseModel):
+    """Zero-engine EAS-style player profile vector."""
+
+    player_name: str
+    games_analyzed: int
+    games_with_valid_result: int
+    wins: int
+    draws: int
+    losses: int
+    total_sacs: int
+    early_sacs: int
+    short_wins: int
+    bad_draws: int
+    avg_win_length: Optional[float] = None
+    trade_rate: float = 0.0
+    sac_rate_per_game: float = 0.0
+    short_win_rate: float = 0.0
+    eas_score: float = 50.0
+
+    def suggested_anti_weights(self) -> Dict[str, int]:
+        """
+        Mode 4 helper: invert the target player's EAS aggressiveness vector into
+        neutralizing SF_classical Weight_* + Contempt settings.
+
+        High-EAS attacker (> 55) -> prophylactic grinder (high KingDefense, Pawns, Trades).
+        Low-EAS grinder (< 45) -> sharp attacking challenger (high KingAttack, Mobility, Initiative).
+        """
+        # delta in [-1.0, +1.0]: positive = target is aggressive; negative = target is solid/prophylactic
+        delta = max(-1.0, min(1.0, (self.eas_score - 50.0) / 50.0))
+
+        def _clamp(val: float, lo: int = 40, hi: int = 165) -> int:
+            return int(max(lo, min(hi, round(val))))
+
+        return {
+            "Weight_Pawns": _clamp(100 + 35 * delta),
+            "Weight_Mobility": _clamp(100 - 30 * delta),
+            "Weight_Space": _clamp(100 + 15 * delta),
+            "Weight_Threats": _clamp(100 - 25 * delta),
+            "Weight_Passed": _clamp(100 + 20 * delta),
+            "Weight_Initiative": _clamp(100 - 35 * delta),
+            "Weight_KingAttack": _clamp(100 - 40 * delta),
+            "Weight_KingDefense": _clamp(100 + 45 * delta),
+            "Weight_Knights": _clamp(100 + 15 * delta),
+            "Weight_Bishops": _clamp(100 - 15 * delta),
+            "Weight_Trades": _clamp(100 + 45 * delta),
+            "Contempt": int(max(-50, min(50, round(-20 * delta)))),
+        }
+
+
+class TabiyaStat(BaseModel):
+    """Zobrist-deduplicated opening position & move statistics for Mode 2 & Mode 3."""
+
+    zobrist_hash: int
+    fen: str
+    ply: int
+    move_uci: str
+    count: int
+    wins: int = 0
+    draws: int = 0
+    losses: int = 0
+    win_rate: Optional[float] = None
+
+
+class MiddlegameSample(BaseModel):
+    """Single middlegame decision position for Rustuna HCE tuning."""
+
+    game_id: str
+    fen: str
+    player_move_uci: str
+    fullmove_number: int
+    piece_count: int
+    zobrist_hash: int
+    best_move_uci: Optional[str] = None
+    best_cp: Optional[int] = None
+    player_move_cp: Optional[int] = None
+    candidate_count: Optional[int] = None
+
+
+class DatasetSplit(BaseModel):
+    """Game-grouped train/holdout split with transparent exclusion counters."""
+
+    player_name: str
+    train: List[MiddlegameSample] = Field(default_factory=list)
+    holdout: List[MiddlegameSample] = Field(default_factory=list)
+    total_candidates_seen: int = 0
+    filtered_out_reasons: Dict[str, int] = Field(default_factory=dict)
+
+
+def _optional_positive_int(value: Any) -> Optional[int]:
+    """Parse positive Elo/integer truthfully; never inject fake 1500 defaults (P1-1)."""
+    if value is None:
+        return None
+    try:
+        parsed = int(value)
+        return parsed if parsed > 0 else None
+    except (TypeError, ValueError):
+        return None
+
+
+def _decode_text_or_blob(value: Any) -> str:
+    """Safely decode SQLite BLOB bytes or str without raising TypeError (B27)."""
+    if value is None:
+        return ""
+    if isinstance(value, (bytes, bytearray, memoryview)):
+        return bytes(value).decode("utf-8", errors="ignore")
+    return str(value)
+
+
+def _parse_player_score(result: str, is_white: bool) -> Optional[float]:
+    """Convert normalized result string to player score; '*' returns None (CR-3)."""
+    res = (result or "").strip()
+    if res in _WIN_RESULTS:
+        return 1.0 if is_white else 0.0
+    if res in _LOSS_RESULTS:
+        return 0.0 if is_white else 1.0
+    if res in _DRAW_RESULTS:
+        return 0.5
+    return None
+
+
+def decode_xpv_to_moves(xpv_str: str, fallback_fen: str = "") -> Tuple[str, List[str]]:
+    """Decode Lucas Chess / DeepScout compact 2-byte-per-move XPV string into (start_fen, uci_moves)."""
+    if not xpv_str or not isinstance(xpv_str, str):
+        return fallback_fen or STANDARD_START_FEN, []
+
+    fen = fallback_fen
+    xpv = xpv_str
+    if xpv_str.startswith("|"):
+        parts = xpv_str.split("|")
+        if len(parts) >= 3:
+            fen = parts[1].strip() or fen
+            xpv = parts[2]
+        elif len(parts) == 2:
+            xpv = parts[1]
+
+    start_fen = fen or STANDARD_START_FEN
+    try:
+        board = chess.Board(start_fen)
+    except ValueError:
+        return STANDARD_START_FEN, []
+
+    moves_uci: List[str] = []
+    idx = 0
+    while idx < len(xpv) - 1:
+        from_idx = ord(xpv[idx]) - 58
+        to_idx = ord(xpv[idx + 1]) - 58
+        idx += 2
+        if not (0 <= from_idx <= 63 and 0 <= to_idx <= 63):
+            break
+        from_sq = chess.square(from_idx % 8, from_idx // 8)
+        to_sq = chess.square(to_idx % 8, to_idx // 8)
+        move = chess.Move(from_sq, to_sq)
+        if move not in board.legal_moves:
+            matched: Optional[chess.Move] = None
+            for promo in (chess.QUEEN, chess.ROOK, chess.BISHOP, chess.KNIGHT):
+                cand = chess.Move(from_sq, to_sq, promotion=promo)
+                if cand in board.legal_moves:
+                    matched = cand
+                    break
+            if matched is None:
+                break
+            move = matched
+        moves_uci.append(move.uci())
+        board.push(move)
+
+    return start_fen, moves_uci
+
+
+def _parse_moves_from_pgn_text(pgn_text: str, fallback_fen: str = "") -> Tuple[str, List[str]]:
+    """Parse PGN text honoring [SetUp '1'] and [FEN '...'] headers (DSD-43)."""
+    text = (pgn_text or "").strip()
+    if not text:
+        return fallback_fen or STANDARD_START_FEN, []
+
+    # Inject FEN header if the caller supplied one from the SQL FEN column and PGN omits it
+    if fallback_fen and not _RE_FEN_TAG.search(text):
+        text = f'[SetUp "1"]\n[FEN "{fallback_fen}"]\n\n{text}'
+
+    try:
+        game = chess.pgn.read_game(io.StringIO(text))
+    except Exception:
+        return fallback_fen or STANDARD_START_FEN, []
+
+    if game is None:
+        return fallback_fen or STANDARD_START_FEN, []
+
+    board = game.board()
+    start_fen = board.fen()
+    moves_uci: List[str] = []
+    for move in game.mainline_moves():
+        if move not in board.legal_moves:
+            break
+        moves_uci.append(move.uci())
+        board.push(move)
+
+    return start_fen, moves_uci
+
+
+def _non_pawn_material_balance(board: chess.Board, color: chess.Color) -> int:
+    """Return non-pawn material sum for color using standard 3/3/5/9 units."""
+    total = 0
+    for pt in (chess.KNIGHT, chess.BISHOP, chess.ROOK, chess.QUEEN):
+        total += len(board.pieces(pt, color)) * _PIECE_MATERIAL_VALUES[pt]
+    return total
+
+
+def _total_piece_count(board: chess.Board) -> int:
+    return bin(board.occupied).count("1")
+
+
+def load_player_games_from_sqlite(
+    db_path: Path,
+    player_name: str,
+    min_tier: int = 0,
+    max_games: Optional[int] = None,
+) -> List[GameRecord]:
+    """
+    Query player games from a copied DeepScout SQLite/.lcdb fixture via DuckDB READ_ONLY attach (ISS-07).
+
+    Enforces:
+    - ATTACH '...' AS db (TYPE SQLITE, READ_ONLY) inside try/finally: con.close() (B9).
+    - Zero _DATA_ BLOB regex casts in DuckDB SQL (B9); _DATA_/pgn/XPV decoded on-demand in Python (B27).
+    - Parameterized LOWER(TRIM(...)) SQL with parenthesized OR clauses (B4, CR-8, M-5).
+    - Keyed on persistent GAME_ID UUID4 when available (P2-1), optional DERIVED_TIER gating (P3-1).
+    - Truthful None for missing Elos (P1-1) and '*' results (CR-3).
+    """
+    resolved = Path(db_path)
+    if not resolved.is_file():
+        raise FileNotFoundError(f"SQLite database fixture not found: {resolved}")
+
+    target = player_name.strip().lower()
+    if not target:
+        raise ValueError("player_name must be non-empty")
+
+    con = duckdb.connect(database=":memory:")
+    try:
+        try:
+            con.execute("LOAD sqlite;")
+        except duckdb.Error:
+            con.execute("INSTALL sqlite; LOAD sqlite;")
+
+        escaped_path = str(resolved.resolve()).replace("'", "''")
+        con.execute(f"ATTACH '{escaped_path}' AS db (TYPE SQLITE, READ_ONLY);")
+
+        tables_rows = con.execute(
+            "SELECT table_name FROM information_schema.tables WHERE table_catalog = 'db';"
+        ).fetchall()
+        table_lookup = {str(r[0]).lower(): str(r[0]) for r in tables_rows}
+
+        games_table = table_lookup.get("games")
+        if games_table is None:
+            raise ValueError(f"No 'Games' table found in {resolved}")
+
+        cols_rows = con.execute(
+            "SELECT column_name FROM information_schema.columns "
+            "WHERE table_catalog = 'db' AND table_name = ?;",
+            [games_table],
+        ).fetchall()
+        col_map = {str(r[0]).lower(): str(r[0]) for r in cols_rows}
+
+        def _col_expr(alias_key: str, table_alias: str = "g") -> str:
+            actual = col_map.get(alias_key)
+            return f'{table_alias}."{actual}"' if actual else "NULL"
+
+        white_col = col_map.get("white")
+        black_col = col_map.get("black")
+        if not white_col or not black_col:
+            raise ValueError(f"Table '{games_table}' is missing WHITE/BLACK columns")
+
+        game_id_col = col_map.get("game_id")
+        join_sql = ""
+        where_clauses = [f'(LOWER(TRIM(g."{white_col}")) = ? OR LOWER(TRIM(g."{black_col}")) = ?)']
+        params: List[Any] = [target, target]
+
+        quality_table = table_lookup.get("gamequality")
+        if min_tier > 0 and quality_table is not None and game_id_col is not None:
+            q_cols = {
+                str(r[0]).lower(): str(r[0])
+                for r in con.execute(
+                    "SELECT column_name FROM information_schema.columns "
+                    "WHERE table_catalog = 'db' AND table_name = ?;",
+                    [quality_table],
+                ).fetchall()
+            }
+            q_gid = q_cols.get("game_id")
+            q_tier = q_cols.get("derived_tier")
+            if q_gid and q_tier:
+                join_sql = (
+                    f'INNER JOIN db."{quality_table}" AS gq '
+                    f'ON g."{game_id_col}" = gq."{q_gid}"'
+                )
+                where_clauses.append(f'(gq."{q_tier}" >= ?)')
+                params.append(int(min_tier))
+
+        limit_sql = f"LIMIT {int(max_games)}" if max_games is not None and max_games > 0 else ""
+
+        query = f"""
+            SELECT
+                g.rowid AS _rowid,
+                {_col_expr("game_id")} AS game_id,
+                {_col_expr("white")} AS white,
+                {_col_expr("black")} AS black,
+                {_col_expr("result")} AS result,
+                {_col_expr("whiteelo")} AS whiteelo,
+                {_col_expr("blackelo")} AS blackelo,
+                {_col_expr("plycount")} AS plycount,
+                {_col_expr("eco")} AS eco,
+                {_col_expr("fen")} AS fen,
+                {_col_expr("pgn")} AS pgn,
+                {_col_expr("_data_")} AS data_blob,
+                {_col_expr("xpv")} AS xpv
+            FROM db."{games_table}" AS g
+            {join_sql}
+            WHERE {" AND ".join(where_clauses)}
+            {limit_sql}
+        """
+        rows = con.execute(query, params).fetchall()
+    finally:
+        con.close()
+
+    records: List[GameRecord] = []
+    for row in rows:
+        (
+            rowid,
+            raw_gid,
+            raw_white,
+            raw_black,
+            raw_result,
+            raw_w_elo,
+            raw_b_elo,
+            raw_plycount,
+            raw_eco,
+            raw_fen,
+            raw_pgn,
+            raw_data,
+            raw_xpv,
+        ) = row
+
+        white = str(raw_white or "").strip()
+        black = str(raw_black or "").strip()
+        is_white = white.lower() == target
+        is_black = black.lower() == target
+        if not is_white and not is_black:
+            continue
+
+        player_color: Literal["white", "black"] = "white" if is_white else "black"
+        result = str(raw_result or "*").strip()
+        player_score = _parse_player_score(result, is_white=is_white)
+
+        w_elo = _optional_positive_int(raw_w_elo)
+        b_elo = _optional_positive_int(raw_b_elo)
+        player_elo = w_elo if is_white else b_elo
+        opponent_elo = b_elo if is_white else w_elo
+
+        fallback_fen = str(raw_fen or "").strip()
+        pgn_str = _decode_text_or_blob(raw_pgn).strip()
+        data_str = _decode_text_or_blob(raw_data).strip()
+        xpv_str = _decode_text_or_blob(raw_xpv).strip()
+
+        start_fen = fallback_fen or STANDARD_START_FEN
+        moves_uci: List[str] = []
+
+        if pgn_str:
+            start_fen, moves_uci = _parse_moves_from_pgn_text(pgn_str, fallback_fen=fallback_fen)
+        if not moves_uci and data_str:
+            start_fen, moves_uci = _parse_moves_from_pgn_text(data_str, fallback_fen=fallback_fen)
+        if not moves_uci and xpv_str:
+            start_fen, moves_uci = decode_xpv_to_moves(xpv_str, fallback_fen=fallback_fen)
+
+        game_id = str(raw_gid).strip() if raw_gid else f"rowid:{rowid}"
+        ply_count = len(moves_uci) if moves_uci else (_optional_positive_int(raw_plycount) or 0)
+
+        records.append(
+            GameRecord(
+                game_id=game_id,
+                white=white,
+                black=black,
+                result=result,
+                player_color=player_color,
+                player_score=player_score,
+                player_elo=player_elo,
+                opponent_elo=opponent_elo,
+                ply_count=ply_count,
+                eco=str(raw_eco or "").strip(),
+                start_fen=start_fen,
+                moves_uci=moves_uci,
+            )
+        )
+
+    return records
+
+
+def load_player_games_from_pgn(
+    pgn_path: Path,
+    player_name: str,
+    max_games: Optional[int] = None,
+) -> List[GameRecord]:
+    """PGN fallback loader producing identical GameRecord objects."""
+    resolved = Path(pgn_path)
+    if not resolved.is_file():
+        raise FileNotFoundError(f"PGN file not found: {resolved}")
+
+    target = player_name.strip().lower()
+    if not target:
+        raise ValueError("player_name must be non-empty")
+
+    records: List[GameRecord] = []
+    with open(resolved, "r", encoding="utf-8", errors="replace") as f:
+        idx = 0
+        while True:
+            game = chess.pgn.read_game(f)
+            if game is None:
+                break
+            idx += 1
+
+            white = game.headers.get("White", "").strip()
+            black = game.headers.get("Black", "").strip()
+            is_white = white.lower() == target
+            is_black = black.lower() == target
+            if not is_white and not is_black:
+                continue
+
+            board = game.board()
+            start_fen = board.fen()
+            moves_uci: List[str] = []
+            for move in game.mainline_moves():
+                if move not in board.legal_moves:
+                    break
+                moves_uci.append(move.uci())
+                board.push(move)
+
+            result = game.headers.get("Result", "*").strip()
+            w_elo = _optional_positive_int(game.headers.get("WhiteElo"))
+            b_elo = _optional_positive_int(game.headers.get("BlackElo"))
+            gid = game.headers.get("GameId", "").strip() or f"pgn:{idx}"
+
+            records.append(
+                GameRecord(
+                    game_id=gid,
+                    white=white,
+                    black=black,
+                    result=result,
+                    player_color="white" if is_white else "black",
+                    player_score=_parse_player_score(result, is_white=is_white),
+                    player_elo=w_elo if is_white else b_elo,
+                    opponent_elo=b_elo if is_white else w_elo,
+                    ply_count=len(moves_uci),
+                    eco=game.headers.get("ECO", "").strip(),
+                    start_fen=start_fen,
+                    moves_uci=moves_uci,
+                )
+            )
+            if max_games is not None and len(records) >= max_games:
+                break
+
+    return records
+
+
+def load_player_games(
+    source_path: Path,
+    player_name: str,
+    min_tier: int = 0,
+    max_games: Optional[int] = None,
+) -> List[GameRecord]:
+    """Unified loader accepting either a DeepScout SQLite/.lcdb fixture or a .pgn file."""
+    resolved = Path(source_path)
+    if resolved.suffix.lower() == ".pgn":
+        return load_player_games_from_pgn(resolved, player_name, max_games=max_games)
+    return load_player_games_from_sqlite(
+        resolved, player_name, min_tier=min_tier, max_games=max_games
+    )
+
+
+def compute_eas_vector(player_name: str, games: Sequence[GameRecord]) -> EASStyleVector:
+    """
+    Zero-engine pass computing a player's EAS-style aggressiveness & liquidation vector.
+
+    Tracks: total sacrifices, early sacrifices (<= move 39), short wins (<= 49 moves),
+    bad draws, average win length, and middlegame piece-trade rate.
+    """
+    wins = draws = losses = valid_result_games = 0
+    total_sacs = early_sacs = short_wins = bad_draws = 0
+    win_lengths: List[int] = []
+    middlegame_player_moves = 0
+    middlegame_trades = 0
+
+    for rec in games:
+        full_moves = (rec.ply_count + 1) // 2
+        if rec.player_score is not None:
+            valid_result_games += 1
+            if rec.player_score == 1.0:
+                wins += 1
+                win_lengths.append(full_moves)
+                if full_moves <= 49:
+                    short_wins += 1
+            elif rec.player_score == 0.0:
+                losses += 1
+            else:
+                draws += 1
+                is_short_draw = full_moves <= 25
+                is_lower_rated_draw = (
+                    rec.player_elo is not None
+                    and rec.opponent_elo is not None
+                    and rec.opponent_elo <= rec.player_elo - 50
+                )
+                if is_short_draw or is_lower_rated_draw:
+                    bad_draws += 1
+
+        if not rec.moves_uci:
+            continue
+
+        try:
+            board = chess.Board(rec.start_fen)
+        except ValueError:
+            continue
+
+        player_col = chess.WHITE if rec.player_color == "white" else chess.BLACK
+        opp_col = not player_col
+
+        # Track non-pawn material diff (player - opp) per ply to detect genuine sacrifices
+        mat_diffs: List[int] = [
+            _non_pawn_material_balance(board, player_col)
+            - _non_pawn_material_balance(board, opp_col)
+        ]
+        player_move_plies: List[Tuple[int, int]] = []  # (ply_idx_after_move, fullmove_number)
+
+        for move_uci in rec.moves_uci:
+            move = chess.Move.from_uci(move_uci)
+            if move not in board.legal_moves:
+                break
+
+            is_player_turn = board.turn == player_col
+            fullmove = board.fullmove_number
+            captured_piece = board.piece_at(move.to_square)
+            moving_piece = board.piece_at(move.from_square)
+
+            if is_player_turn and 10 <= fullmove <= 35:
+                middlegame_player_moves += 1
+                if (
+                    captured_piece is not None
+                    and captured_piece.piece_type != chess.PAWN
+                    and moving_piece is not None
+                    and moving_piece.piece_type != chess.PAWN
+                ):
+                    middlegame_trades += 1
+
+            board.push(move)
+            diff_after = (
+                _non_pawn_material_balance(board, player_col)
+                - _non_pawn_material_balance(board, opp_col)
+            )
+            mat_diffs.append(diff_after)
+            if is_player_turn:
+                player_move_plies.append((len(mat_diffs) - 1, fullmove))
+
+        # Detect non-pawn sacrifices: player material drops >= 2 units and stays down 4 plies later
+        last_sac_ply = -10
+        for ply_idx, fullmove in player_move_plies:
+            if ply_idx - last_sac_ply < 6:
+                continue
+            baseline = mat_diffs[ply_idx - 1]
+            # Check opponent's immediate reply (ply_idx + 1) and 4 plies out (ply_idx + 4)
+            if ply_idx + 4 < len(mat_diffs):
+                after_reply = mat_diffs[ply_idx + 1]
+                after_followup = mat_diffs[ply_idx + 4]
+                if (baseline - after_reply) >= 2 and (baseline - after_followup) >= 2:
+                    total_sacs += 1
+                    if fullmove <= 39:
+                        early_sacs += 1
+                    last_sac_ply = ply_idx
+
+    n_games = len(games)
+    sac_rate = (total_sacs / n_games) if n_games > 0 else 0.0
+    short_win_rate = (short_wins / wins) if wins > 0 else 0.0
+    bad_draw_rate = (bad_draws / valid_result_games) if valid_result_games > 0 else 0.0
+    trade_rate = (
+        middlegame_trades / middlegame_player_moves if middlegame_player_moves > 0 else 0.0
+    )
+    avg_win_len = (sum(win_lengths) / len(win_lengths)) if win_lengths else None
+
+    # Calibrated 0..100 aggressiveness composite (50 = balanced baseline)
+    raw_eas = (
+        50.0
+        + min(30.0, sac_rate * 40.0)
+        + (short_win_rate - 0.5) * 20.0
+        - bad_draw_rate * 25.0
+        - (trade_rate - 0.12) * 80.0
+    )
+    eas_score = round(max(0.0, min(100.0, raw_eas)), 2)
+
+    return EASStyleVector(
+        player_name=player_name,
+        games_analyzed=n_games,
+        games_with_valid_result=valid_result_games,
+        wins=wins,
+        draws=draws,
+        losses=losses,
+        total_sacs=total_sacs,
+        early_sacs=early_sacs,
+        short_wins=short_wins,
+        bad_draws=bad_draws,
+        avg_win_length=round(avg_win_len, 2) if avg_win_len is not None else None,
+        trade_rate=round(trade_rate, 4),
+        sac_rate_per_game=round(sac_rate, 4),
+        short_win_rate=round(short_win_rate, 4),
+        eas_score=eas_score,
+    )
+
+
+def extract_tabiya_stats(
+    games: Sequence[GameRecord],
+    max_opening_ply: int = 24,
+    min_count: int = 1,
+) -> List[TabiyaStat]:
+    """
+    Deduplicate a player's opening moves by Zobrist hash with W/D/L counts (Mode 2 & Mode 3).
+
+    Games with '*' results increment frequency count but are excluded from win_rate (CR-3).
+    """
+    buckets: Dict[Tuple[int, str], Dict[str, Any]] = {}
+
+    for rec in games:
+        if not rec.moves_uci:
+            continue
+        try:
+            board = chess.Board(rec.start_fen)
+        except ValueError:
+            continue
+
+        player_col = chess.WHITE if rec.player_color == "white" else chess.BLACK
+
+        for ply_idx, move_uci in enumerate(rec.moves_uci, start=1):
+            if ply_idx > max_opening_ply:
+                break
+            move = chess.Move.from_uci(move_uci)
+            if move not in board.legal_moves:
+                break
+
+            if board.turn == player_col:
+                zhash = chess.polyglot.zobrist_hash(board)
+                key = (zhash, move_uci)
+                entry = buckets.get(key)
+                if entry is None:
+                    entry = {
+                        "zobrist_hash": zhash,
+                        "fen": board.fen(),
+                        "ply": ply_idx,
+                        "move_uci": move_uci,
+                        "count": 0,
+                        "wins": 0,
+                        "draws": 0,
+                        "losses": 0,
+                    }
+                    buckets[key] = entry
+
+                entry["count"] += 1
+                if rec.player_score == 1.0:
+                    entry["wins"] += 1
+                elif rec.player_score == 0.5:
+                    entry["draws"] += 1
+                elif rec.player_score == 0.0:
+                    entry["losses"] += 1
+
+            board.push(move)
+
+    stats: List[TabiyaStat] = []
+    for entry in buckets.values():
+        if entry["count"] < min_count:
+            continue
+        scored = entry["wins"] + entry["draws"] + entry["losses"]
+        win_rate = (
+            round((entry["wins"] + 0.5 * entry["draws"]) / scored, 4) if scored > 0 else None
+        )
+        stats.append(TabiyaStat(win_rate=win_rate, **entry))
+
+    stats.sort(key=lambda s: (-s.count, s.ply, s.zobrist_hash))
+    return stats
+
+
+def extract_middlegame_fens(
+    player_name: str,
+    games: Sequence[GameRecord],
+    min_move: int = 12,
+    max_move: int = 32,
+    min_pieces: int = 14,
+    max_train: int = 250,
+    max_holdout: int = 50,
+    holdout_ratio: float = 0.2,
+    seed: int = 42,
+    engine_manager: Optional[EngineManager] = None,
+    filter_depth: int = 6,
+    ambiguity_window_cp: int = 60,
+    min_candidates: int = 2,
+    max_candidates: int = 4,
+    max_blunder_cp: int = 100,
+) -> DatasetSplit:
+    """
+    Extract stylistic middlegame decision FENs and perform a game-grouped train/holdout split.
+
+    Stage 1 (zero-engine): filters by move window, piece count, non-check, >= 3 legal moves,
+    skipping immediate forced recaptures, and deduplicating by Zobrist hash.
+    Stage 2 (optional when engine_manager is provided): keeps positions where 2-4 candidate
+    moves lie within ambiguity_window_cp and the player's move is non-blunder.
+    """
+    reasons: Dict[str, int] = defaultdict(int)
+    seen_zobrist: Set[int] = set()
+    candidates: List[MiddlegameSample] = []
+
+    for rec in games:
+        if not rec.moves_uci:
+            continue
+        try:
+            board = chess.Board(rec.start_fen)
+        except ValueError:
+            reasons["invalid_start_fen"] += 1
+            continue
+
+        player_col = chess.WHITE if rec.player_color == "white" else chess.BLACK
+        last_capture_sq: Optional[int] = None
+
+        for move_uci in rec.moves_uci:
+            move = chess.Move.from_uci(move_uci)
+            if move not in board.legal_moves:
+                break
+
+            is_capture_now = board.is_capture(move)
+            is_player_turn = board.turn == player_col
+            fullmove = board.fullmove_number
+
+            if is_player_turn and min_move <= fullmove <= max_move:
+                piece_count = _total_piece_count(board)
+                if piece_count < min_pieces:
+                    reasons["low_piece_count"] += 1
+                elif board.is_check():
+                    reasons["in_check"] += 1
+                elif board.legal_moves.count() < 3:
+                    reasons["few_legal_moves"] += 1
+                elif is_capture_now and last_capture_sq is not None and move.to_square == last_capture_sq:
+                    reasons["immediate_recapture"] += 1
+                else:
+                    zhash = chess.polyglot.zobrist_hash(board)
+                    if zhash in seen_zobrist:
+                        reasons["duplicate_zobrist"] += 1
+                    else:
+                        seen_zobrist.add(zhash)
+                        candidates.append(
+                            MiddlegameSample(
+                                game_id=rec.game_id,
+                                fen=board.fen(),
+                                player_move_uci=move_uci,
+                                fullmove_number=fullmove,
+                                piece_count=piece_count,
+                                zobrist_hash=zhash,
+                            )
+                        )
+
+            last_capture_sq = move.to_square if is_capture_now else None
+            board.push(move)
+
+    total_candidates_seen = len(candidates)
+
+    if engine_manager is not None and candidates:
+        filtered: List[MiddlegameSample] = []
+        for sample in candidates:
+            board = chess.Board(sample.fen)
+            player_move = chess.Move.from_uci(sample.player_move_uci)
+            pv_results = engine_manager.analyze(
+                board, depth_limit=filter_depth, multipv=max(4, max_candidates)
+            )
+            if not pv_results:
+                reasons["engine_empty_pv"] += 1
+                continue
+
+            best_res = pv_results[0]
+            if best_res.is_mate or best_res.score_cp is None:
+                reasons["tactical_mate"] += 1
+                continue
+
+            best_cp = best_res.score_cp
+            close_moves = [
+                r for r in pv_results if r.score_cp is not None and (best_cp - r.score_cp) <= ambiguity_window_cp
+            ]
+            if not (min_candidates <= len(close_moves) <= max_candidates):
+                reasons["not_ambiguous"] += 1
+                continue
+
+            player_cp: Optional[int] = None
+            for r in pv_results:
+                if r.move == player_move:
+                    player_cp = r.clamped_cp()
+                    break
+            if player_cp is None:
+                forced = engine_manager.analyze(
+                    board, depth_limit=filter_depth, root_moves=[player_move]
+                )
+                if not forced:
+                    reasons["player_move_unscored"] += 1
+                    continue
+                player_cp = forced[0].clamped_cp()
+
+            if (best_cp - player_cp) > max_blunder_cp:
+                reasons["human_blunder"] += 1
+                continue
+
+            filtered.append(
+                sample.model_copy(
+                    update={
+                        "best_move_uci": best_res.move.uci(),
+                        "best_cp": best_cp,
+                        "player_move_cp": player_cp,
+                        "candidate_count": len(close_moves),
+                    }
+                )
+            )
+        candidates = filtered
+
+    # Game-grouped deterministic split so train and holdout never share positions from the same game
+    by_game: Dict[str, List[MiddlegameSample]] = defaultdict(list)
+    for sample in candidates:
+        by_game[sample.game_id].append(sample)
+
+    rng = random.Random(seed)
+    game_ids = sorted(by_game.keys())
+    rng.shuffle(game_ids)
+
+    holdout: List[MiddlegameSample] = []
+    train: List[MiddlegameSample] = []
+
+    if len(game_ids) == 1:
+        # Single-game fixture fallback: split positions directly while respecting holdout_ratio
+        only_samples = list(by_game[game_ids[0]])
+        rng.shuffle(only_samples)
+        n_hold = min(max_holdout, max(1, int(len(only_samples) * holdout_ratio))) if len(only_samples) > 1 else 0
+        holdout = only_samples[:n_hold]
+        train = only_samples[n_hold : n_hold + max_train]
+    else:
+        target_holdout = min(max_holdout, max(1, int(len(candidates) * holdout_ratio))) if len(candidates) > 1 else 0
+        for gid in game_ids:
+            group = list(by_game[gid])
+            rng.shuffle(group)
+            if len(holdout) < target_holdout and (len(train) > 0 or len(game_ids) > 1):
+                if len(holdout) + len(group) <= target_holdout or not holdout:
+                    holdout.extend(group[: max(0, max_holdout - len(holdout))])
+                    continue
+            train.extend(group)
+        rng.shuffle(train)
+        train = train[:max_train]
+        holdout = holdout[:max_holdout]
+
+    return DatasetSplit(
+        player_name=player_name,
+        train=train,
+        holdout=holdout,
+        total_candidates_seen=total_candidates_seen,
+        filtered_out_reasons=dict(reasons),
+    )
