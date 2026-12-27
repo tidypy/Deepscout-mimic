@@ -1,0 +1,22 @@
+# TODO.md — `deepscout-mimic`
+
+## Milestone 1 — Repo & Engine Foundation
+- [ ] Initialize `deepscout-mimic` git repo with `.gitignore`, `README.md`, `AGENTS.md`, `STATE.md`, `ISSUES.md`, `TODO.md`.
+- [ ] Clone `SF_classical` (`9587eee`) locally and verify baseline MSYS2 MinGW64 build (`make -j profile-build ARCH=x86-64-bmi2 COMP=mingw`).
+- [ ] Author `patches/sf_classical_weights.patch` (`src/ucioption.cpp` + `src/evaluate.cpp`) exposing the `Weight_*` spin options.
+- [ ] Run **Hostile Judge** pass (different model family) on `sf_classical_weights.patch` before compiling.
+- [ ] Verify binary check: `uci` output lists all `Weight_*` options; `bench` with all weights at `100` matches unpatched `SF_classical` node count identically.
+
+## Milestone 2 — Headless Core & UCI Inspector
+- [ ] Port `engine_manager.py`, `ply_utils.py`, `polyglot_writer.py`, `pgn_writer.py` into `src/` (fixing `ISS-04`, `ISS-05`, `ISS-06`).
+- [ ] Extract headless `src/uci_inspector.py` from `uci_dialog.py` (including Komodo mutex rules for BYO-engine compatibility).
+
+## Milestone 3 — DuckDB Source & Rustuna Tuner
+- [ ] Build `src/duckdb_source.py`: compute player EAS vector + extract 150–300 ambiguous middlegame FENs (+ 50 holdout).
+- [ ] Build `src/tuner.py` using `rustuna` with `ISS-01`, `ISS-02`, and `ISS-03` fixes baked in.
+- [ ] Run **Hostile Judge** pass on `tuner.py` and `duckdb_source.py`.
+- [ ] Benchmark convergence on two contrasting player sets (e.g., Kramnik vs. Kasparov) and verify holdout Centipawn Gap Loss drops vs. Trial #0 baseline.
+
+## Milestone 4 — Repertoire Modes & Docs
+- [ ] Wire Modes 1–4 CLI entrypoint (Player Emulator, Player Repertoire, Anti-Player Repertoire, Anti-Player Emulator).
+- [ ] Write "Under the Hood" architecture section in `README.md`.
