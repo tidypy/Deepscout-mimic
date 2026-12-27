@@ -1,5 +1,5 @@
 diff --git a/src/evaluate.cpp b/src/evaluate.cpp
-index b34d82f..94076de 100644
+index b34d82f..d3c348d 100644
 --- a/src/evaluate.cpp
 +++ b/src/evaluate.cpp
 @@ -19,6 +19,7 @@
@@ -19,8 +19,8 @@ index b34d82f..94076de 100644
 +namespace {
 +
 +  // Atomic HCE style multipliers (0-200, default 100 = bit-exact unpatched).
-+  // Written on the UCI thread via Eval::update_weights() between searches and
-+  // snapshotted once per Evaluation<T> with relaxed atomic loads.
++  // Written on the UCI thread via Eval::update_weights() (which also clears TT)
++  // and snapshotted once per Evaluation<T> with relaxed atomic loads.
 +  std::atomic<int> gWeightPawns      {100};
 +  std::atomic<int> gWeightMobility   {100};
 +  std::atomic<int> gWeightSpace      {100};
@@ -85,7 +85,7 @@ index b34d82f..94076de 100644
  
  namespace Trace {
  
-@@ -169,7 +238,14 @@ namespace {
+@@ -169,7 +238,15 @@ namespace {
  
    public:
      Evaluation() = delete;
@@ -94,14 +94,15 @@ index b34d82f..94076de 100644
 +      : pos(p),
 +        weights(StyleWeights::load()),
 +        // Root-perspective side (matches Stockfish's native Thread::contempt contract:
-+        // fixed to rootPos.side_to_move() throughout a search; pos.side_to_move() in trace).
++        // fixed to rootPos.side_to_move() throughout a search. Gated on NO_TRACE because
++        // UCI 'position ...' + 'eval' does not call start_thinking() to refresh rootPos).
 +        rootUs((T == NO_TRACE && p.this_thread() && !p.this_thread()->rootMoves.empty())
 +               ? p.this_thread()->rootPos.side_to_move()
 +               : p.side_to_move()) {}
      Evaluation& operator=(const Evaluation&) = delete;
      Value value();
  
-@@ -183,6 +259,8 @@ namespace {
+@@ -183,6 +260,8 @@ namespace {
      Value winnable(Score score) const;
  
      const Position& pos;
@@ -110,7 +111,7 @@ index b34d82f..94076de 100644
      Material::Entry* me;
      Pawns::Entry* pe;
      Bitboard mobilityArea[COLOR_NB];
-@@ -395,6 +473,11 @@ namespace {
+@@ -395,6 +474,11 @@ namespace {
                  score += QueenInfiltration;
          }
      }
@@ -122,7 +123,7 @@ index b34d82f..94076de 100644
      if (T)
          Trace::add(Pt, Us, score);
  
-@@ -495,6 +578,11 @@ namespace {
+@@ -495,6 +579,11 @@ namespace {
      // Penalty if king flank is under attack, potentially moving toward the king
      score -= FlankAttacks * kingFlankAttack;
  
@@ -134,7 +135,7 @@ index b34d82f..94076de 100644
      if (T)
          Trace::add(KING, Us, score);
  
-@@ -596,6 +684,8 @@ namespace {
+@@ -596,6 +685,8 @@ namespace {
          score += SliderOnQueen * popcount(b & safe & attackedBy2[Us]) * (1 + queenImbalance);
      }
  
@@ -143,7 +144,7 @@ index b34d82f..94076de 100644
      if (T)
          Trace::add(THREAT, Us, score);
  
-@@ -687,6 +777,8 @@ namespace {
+@@ -687,6 +778,8 @@ namespace {
          score += bonus - PassedFile * edge_distance(file_of(s));
      }
  
@@ -152,7 +153,7 @@ index b34d82f..94076de 100644
      if (T)
          Trace::add(PASSED, Us, score);
  
-@@ -724,7 +816,7 @@ namespace {
+@@ -724,7 +817,7 @@ namespace {
  
      int bonus = popcount(safe) + popcount(behind & safe & ~attackedBy[Them][ALL_PIECES]);
      int weight = pos.count<ALL_PIECES>(Us) - 3 + std::min(pe->blocked_count(), 9);
@@ -161,7 +162,7 @@ index b34d82f..94076de 100644
  
      if (T)
          Trace::add(SPACE, Us, score);
-@@ -768,8 +860,11 @@ namespace {
+@@ -768,8 +861,11 @@ namespace {
      // Now apply the bonus: note that we find the attacking side by extracting the
      // sign of the midgame or endgame values, and that we carefully cap the bonus
      // so that the midgame and endgame scores do not change sign after the bonus.
@@ -175,7 +176,7 @@ index b34d82f..94076de 100644
  
      mg += u;
      eg += v;
-@@ -841,7 +936,24 @@ namespace {
+@@ -841,7 +937,31 @@ namespace {
  
      // Probe the pawn hash table
      pe = Pawns::probe(pos);
@@ -185,23 +186,30 @@ index b34d82f..94076de 100644
 +
 +    // Root-perspective liquidation preference (applied before LazyThreshold1 so it
 +    // is path-independent). Measures opponent non-pawn material removed from startpos
-+    // so unilateral sacrifices by rootUs gain zero bonus. Capped to ~58 cp MG / ~29 cp EG
-+    // (make_score(bias, bias / 2), matching native Contempt taper so trade incentive
-+    // increases monotonically across phase decay without distorting drawn endgames).
++    // (MaxSideNPM = 7802 Value units) so unilateral sacrifices by rootUs gain zero
++    // bonus. For wTrades > 100 (simplifier), smoothly tapers to 0 when rootUs is down
++    // >= 256 MG units (~1.2 pawns) so a losing side never self-liquidates; for
++    // wTrades < 100 (complexifier), stays active when behind to resist trades.
++    // Max magnitude: 122 Value units (122 / PawnValueEg ≈ 58.7 cp MG, 29.3 cp EG) via
++    // make_score(bias, bias / 2), matching native Contempt taper.
 +    if (weights.trades != 100)
 +    {
 +        constexpr int MaxSideNPM = QueenValueMg + 2 * RookValueMg
 +                                 + 2 * BishopValueMg + 2 * KnightValueMg;
 +        int enemyTraded = std::max(0, MaxSideNPM - int(pos.non_pawn_material(~rootUs)));
-+        int prod = (weights.trades - 100) * enemyTraded;
-+        int bias = (prod >= 0 ? prod + 3200 : prod - 3200) / 6400;
++        int delta = weights.trades - 100;
++        int ownMg = (rootUs == WHITE ? int(mg_value(score)) : -int(mg_value(score)));
++        int taper = (delta > 0) ? Utility::clamp(ownMg + 256, 0, 256) : 256;
++        int64_t prod = int64_t(delta) * enemyTraded * taper;
++        constexpr int64_t Denom = 6400LL * 256LL;
++        int bias = int((prod >= 0 ? prod + Denom / 2 : prod - Denom / 2) / Denom);
 +        Score tradeScore = make_score(bias, bias / 2);
 +        score += (rootUs == WHITE ? tradeScore : -tradeScore);
 +    }
  
      // Early exit if score is high
      auto lazy_skip = [&](Value lazyThreshold) {
-@@ -862,7 +974,8 @@ namespace {
+@@ -862,7 +982,8 @@ namespace {
              + pieces<WHITE, ROOK  >() - pieces<BLACK, ROOK  >()
              + pieces<WHITE, QUEEN >() - pieces<BLACK, QUEEN >();
  
@@ -211,7 +219,7 @@ index b34d82f..94076de 100644
  
      // More complex interactions that require fully populated attack bitboards
      score +=  king<   WHITE>() - king<   BLACK>()
-@@ -883,8 +996,10 @@ make_v:
+@@ -883,8 +1004,10 @@ make_v:
      {
          Trace::add(MATERIAL, pos.psq_score());
          Trace::add(IMBALANCE, me->imbalance());
@@ -225,20 +233,30 @@ index b34d82f..94076de 100644
  
      // Evaluation grain
 diff --git a/src/ucioption.cpp b/src/ucioption.cpp
-index ef54ef4..4335974 100644
+index ef54ef4..c37406f 100644
 --- a/src/ucioption.cpp
 +++ b/src/ucioption.cpp
-@@ -43,6 +43,9 @@ void on_logger(const Option& o) { start_logger(o); }
- void on_threads(const Option& o) { Threads.set(size_t(o)); }
- void on_tb_path(const Option& o) { Tablebases::init(o); }
+@@ -34,6 +34,8 @@ using std::string;
+ 
+ UCI::OptionsMap Options; // Global object
  
 +namespace Eval { void update_weights(); }
-+void on_weight_change(const Option&) { Eval::update_weights(); }
 +
+ namespace UCI {
+ 
+ /// 'On change' actions, triggered by an option's value change
+@@ -42,6 +44,10 @@ void on_hash_size(const Option& o) { TT.resize(size_t(o)); }
+ void on_logger(const Option& o) { start_logger(o); }
+ void on_threads(const Option& o) { Threads.set(size_t(o)); }
+ void on_tb_path(const Option& o) { Tablebases::init(o); }
++void on_weight_change(const Option&) {
++  ::Eval::update_weights();
++  TT.clear();
++}
+ 
  
  /// Our case insensitive less() function as required by UCI protocol
- bool CaseInsensitiveLess::operator() (const string& s1, const string& s2) const {
-@@ -79,6 +82,19 @@ void init(OptionsMap& o) {
+@@ -79,6 +85,19 @@ void init(OptionsMap& o) {
    o["SyzygyProbeDepth"]      << Option(1, 1, 100);
    o["Syzygy50MoveRule"]      << Option(true);
    o["SyzygyProbeLimit"]      << Option(7, 0, 7);
