@@ -182,6 +182,10 @@ def compute_position_gap_cp(
         return ensure_finite_float(missing_pv_penalty_cp), False, False
 
     best_res = best_results[0]
+    if best_res.score_cp is None and best_res.score_mate is None:
+        # Missing engine score must be penalized, never clamped to -10000 (which collapses gap to 0)
+        return ensure_finite_float(missing_pv_penalty_cp), False, False
+
     best_cp = clamp_score_cp(best_res.score_cp, best_res.score_mate, mate_cp=mate_cp)
     is_top1 = best_res.move == player_move
     top_moves = [r.move for r in best_results]
@@ -306,7 +310,13 @@ def evaluate_fen_batch(
 
 
 def _get_best_completed_loss(study: rustuna.Study) -> Optional[float]:
-    """Read best finite completed loss from shared JournalFileStorage without failing on empty studies."""
+    """
+    Read best finite completed loss from shared JournalFileStorage.
+
+    Note: rustuna 0.3.1 JournalFileStorage replays newly appended records from sibling
+    processes on read, so completed trials from other workers are immediately visible;
+    in-flight trials become visible once their worker calls tell().
+    """
     best: Optional[float] = None
     for trial in study.trials:
         if trial.state != TrialState.COMPLETE or not trial.values:
@@ -634,6 +644,7 @@ def build_custom_engine_profile(
     for k, v in sorted(tuned_weights.items()):
         options[k] = int(v)
     if contempt is not None:
+        # SF_classical ucioption.cpp:62 declares Contempt min=-100, max=100
         options["Contempt"] = int(max(-100, min(100, contempt)))
 
     if target_elo is not None:

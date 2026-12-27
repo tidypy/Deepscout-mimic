@@ -8,5 +8,5 @@
   - [x] 2. Milestone 2 complete (9/9 pytest checks: `ISS-04`, `ISS-05`, `ISS-06`, Polyglot castling fix, UCI inspector).
   - [x] 3. Milestone 3A complete: `src/deepscout_mimic/duckdb_source.py` (DuckDB `READ_ONLY` SQLite attach via `information_schema`, `GAME_ID` tier gating, `bytes` `_DATA_`/XPV/PGN/FEN support, EAS vector + Mode 4 anti-weights, Zobrist tabiyas, game-grouped middlegame FEN split).
   - [x] 4. Milestone 3B complete: `src/deepscout_mimic/tuner.py` (`ISS-01` manual early-stopping `< 25%`, `ISS-02` 2-worker Windows `spawn` `SQLite3TrialQueue` + Trial #0 enqueue, `ISS-03` strict finite JSON guards, holdout Top-1/Top-3 eval, DeepScout `custom_engines.json` export).
-  - [ ] 5. Run **Hostile Judge** pass (different model family) on `duckdb_source.py` and `tuner.py`, then benchmark contrasting players and wire Milestone 4 Modes 1–4 CLI.
-* **Build:** `.venv\Scripts\python.exe -m pytest -v` | Status: `VERIFIED` (13 passed in 2.06s)
+  - [~] 5. Resolved all Hostile Judge v1 findings on `duckdb_source.py` + `tuner.py` (14/14 pytest checks passing, including cross-handle `JournalFileStorage` sync, missing-score penalty, reciprocal trades, outcome-gated sacs, `min_tier` strictness, identifier quoting, and single-game zero-leakage). Ready for Hostile Judge re-verification before benchmark & Milestone 4 CLI.
+* **Build:** `.venv\Scripts\python.exe -m pytest -v` | Status: `VERIFIED` (14 passed in 2.32s)

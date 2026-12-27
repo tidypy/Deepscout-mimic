@@ -28,7 +28,12 @@ _PIECE_MATERIAL_VALUES: Dict[int, int] = {
 
 _WIN_RESULTS = frozenset({"1-0", "1:0"})
 _LOSS_RESULTS = frozenset({"0-1", "0:1"})
-_DRAW_RESULTS = frozenset({"1/2-1/2", "1/2", "0.5-0.5", "=", "0.5"})
+_DRAW_RESULTS = frozenset({"1/2-1/2", "1/2", "0.5-0.5", "=", "0.5", "\u00bd-\u00bd", "\u00bd"})
+
+
+def _quote_ident(name: str) -> str:
+    """Safely quote a SQL identifier, escaping any embedded double quotes."""
+    return '"' + str(name).replace('"', '""') + '"'
 
 _RE_SETUP_TAG = re.compile(r'\[SetUp\s+"([^"]*)"\]', re.IGNORECASE)
 _RE_FEN_TAG = re.compile(r'\[FEN\s+"([^"]*)"\]', re.IGNORECASE)
@@ -96,6 +101,7 @@ class EASStyleVector(BaseModel):
             "Weight_Knights": _clamp(100 + 15 * delta),
             "Weight_Bishops": _clamp(100 - 15 * delta),
             "Weight_Trades": _clamp(100 + 45 * delta),
+            # SF_classical ucioption.cpp:62 declares Contempt min=-100, max=100
             "Contempt": int(max(-50, min(50, round(-20 * delta)))),
         }
 
@@ -313,7 +319,7 @@ def load_player_games_from_sqlite(
 
         def _col_expr(alias_key: str, table_alias: str = "g") -> str:
             actual = col_map.get(alias_key)
-            return f'{table_alias}."{actual}"' if actual else "NULL"
+            return f"{table_alias}.{_quote_ident(actual)}" if actual else "NULL"
 
         white_col = col_map.get("white")
         black_col = col_map.get("black")
@@ -322,11 +328,17 @@ def load_player_games_from_sqlite(
 
         game_id_col = col_map.get("game_id")
         join_sql = ""
-        where_clauses = [f'(LOWER(TRIM(g."{white_col}")) = ? OR LOWER(TRIM(g."{black_col}")) = ?)']
+        where_clauses = [
+            f"(LOWER(TRIM(g.{_quote_ident(white_col)})) = ? OR LOWER(TRIM(g.{_quote_ident(black_col)})) = ?)"
+        ]
         params: List[Any] = [target, target]
 
         quality_table = table_lookup.get("gamequality")
-        if min_tier > 0 and quality_table is not None and game_id_col is not None:
+        if min_tier > 0:
+            if quality_table is None or game_id_col is None:
+                raise ValueError(
+                    f"min_tier={min_tier} requested, but {resolved} lacks GameQuality table or GAME_ID column"
+                )
             q_cols = {
                 str(r[0]).lower(): str(r[0])
                 for r in con.execute(
@@ -337,37 +349,47 @@ def load_player_games_from_sqlite(
             }
             q_gid = q_cols.get("game_id")
             q_tier = q_cols.get("derived_tier")
-            if q_gid and q_tier:
-                join_sql = (
-                    f'INNER JOIN db."{quality_table}" AS gq '
-                    f'ON g."{game_id_col}" = gq."{q_gid}"'
+            if not q_gid or not q_tier:
+                raise ValueError(
+                    f"min_tier={min_tier} requested, but GameQuality lacks GAME_ID or DERIVED_TIER columns"
                 )
-                where_clauses.append(f'(gq."{q_tier}" >= ?)')
-                params.append(int(min_tier))
+            join_sql = (
+                f"INNER JOIN db.{_quote_ident(quality_table)} AS gq "
+                f"ON g.{_quote_ident(game_id_col)} = gq.{_quote_ident(q_gid)}"
+            )
+            where_clauses.append(f"(gq.{_quote_ident(q_tier)} >= ?)")
+            params.append(int(min_tier))
 
         limit_sql = f"LIMIT {int(max_games)}" if max_games is not None and max_games > 0 else ""
 
-        query = f"""
-            SELECT
-                g.rowid AS _rowid,
-                {_col_expr("game_id")} AS game_id,
-                {_col_expr("white")} AS white,
-                {_col_expr("black")} AS black,
-                {_col_expr("result")} AS result,
-                {_col_expr("whiteelo")} AS whiteelo,
-                {_col_expr("blackelo")} AS blackelo,
-                {_col_expr("plycount")} AS plycount,
-                {_col_expr("eco")} AS eco,
-                {_col_expr("fen")} AS fen,
-                {_col_expr("pgn")} AS pgn,
-                {_col_expr("_data_")} AS data_blob,
-                {_col_expr("xpv")} AS xpv
-            FROM db."{games_table}" AS g
-            {join_sql}
-            WHERE {" AND ".join(where_clauses)}
-            {limit_sql}
-        """
-        rows = con.execute(query, params).fetchall()
+        def _build_query(include_rowid: bool) -> str:
+            rowid_expr = "g.rowid AS _rowid" if include_rowid else "NULL AS _rowid"
+            return f"""
+                SELECT
+                    {rowid_expr},
+                    {_col_expr("game_id")} AS game_id,
+                    {_col_expr("white")} AS white,
+                    {_col_expr("black")} AS black,
+                    {_col_expr("result")} AS result,
+                    {_col_expr("whiteelo")} AS whiteelo,
+                    {_col_expr("blackelo")} AS blackelo,
+                    {_col_expr("plycount")} AS plycount,
+                    {_col_expr("eco")} AS eco,
+                    {_col_expr("fen")} AS fen,
+                    {_col_expr("pgn")} AS pgn,
+                    {_col_expr("_data_")} AS data_blob,
+                    {_col_expr("xpv")} AS xpv
+                FROM db.{_quote_ident(games_table)} AS g
+                {join_sql}
+                WHERE {" AND ".join(where_clauses)}
+                {limit_sql}
+            """
+
+        try:
+            rows = con.execute(_build_query(include_rowid=(game_id_col is None)), params).fetchall()
+        except duckdb.BinderException:
+            # WITHOUT ROWID SQLite table fallback
+            rows = con.execute(_build_query(include_rowid=False), params).fetchall()
     finally:
         con.close()
 
@@ -420,7 +442,7 @@ def load_player_games_from_sqlite(
         if not moves_uci and xpv_str:
             start_fen, moves_uci = decode_xpv_to_moves(xpv_str, fallback_fen=fallback_fen)
 
-        game_id = str(raw_gid).strip() if raw_gid else f"rowid:{rowid}"
+        game_id = str(raw_gid).strip() if raw_gid else (f"rowid:{rowid}" if rowid is not None else f"row:{len(records)}")
         ply_count = len(moves_uci) if moves_uci else (_optional_positive_int(raw_plycount) or 0)
 
         records.append(
@@ -576,6 +598,7 @@ def compute_eas_vector(player_name: str, games: Sequence[GameRecord]) -> EASStyl
             - _non_pawn_material_balance(board, opp_col)
         ]
         player_move_plies: List[Tuple[int, int]] = []  # (ply_idx_after_move, fullmove_number)
+        pending_player_piece_capture = False
 
         for move_uci in rec.moves_uci:
             move = chess.Move.from_uci(move_uci)
@@ -586,16 +609,24 @@ def compute_eas_vector(player_name: str, games: Sequence[GameRecord]) -> EASStyl
             fullmove = board.fullmove_number
             captured_piece = board.piece_at(move.to_square)
             moving_piece = board.piece_at(move.from_square)
+            is_non_pawn_capture = (
+                captured_piece is not None
+                and captured_piece.piece_type != chess.PAWN
+                and moving_piece is not None
+                and moving_piece.piece_type != chess.PAWN
+            )
 
-            if is_player_turn and 10 <= fullmove <= 35:
-                middlegame_player_moves += 1
-                if (
-                    captured_piece is not None
-                    and captured_piece.piece_type != chess.PAWN
-                    and moving_piece is not None
-                    and moving_piece.piece_type != chess.PAWN
-                ):
+            if is_player_turn:
+                pending_player_piece_capture = False
+                if 10 <= fullmove <= 35:
+                    middlegame_player_moves += 1
+                    if is_non_pawn_capture:
+                        pending_player_piece_capture = True
+            else:
+                # True reciprocal trade: opponent captures a non-pawn piece in immediate reply
+                if pending_player_piece_capture and captured_piece is not None and captured_piece.piece_type != chess.PAWN:
                     middlegame_trades += 1
+                pending_player_piece_capture = False
 
             board.push(move)
             diff_after = (
@@ -606,21 +637,22 @@ def compute_eas_vector(player_name: str, games: Sequence[GameRecord]) -> EASStyl
             if is_player_turn:
                 player_move_plies.append((len(mat_diffs) - 1, fullmove))
 
-        # Detect non-pawn sacrifices: player material drops >= 2 units and stays down 4 plies later
-        last_sac_ply = -10
-        for ply_idx, fullmove in player_move_plies:
-            if ply_idx - last_sac_ply < 6:
-                continue
-            baseline = mat_diffs[ply_idx - 1]
-            # Check opponent's immediate reply (ply_idx + 1) and 4 plies out (ply_idx + 4)
-            if ply_idx + 4 < len(mat_diffs):
-                after_reply = mat_diffs[ply_idx + 1]
-                after_followup = mat_diffs[ply_idx + 4]
-                if (baseline - after_reply) >= 2 and (baseline - after_followup) >= 2:
-                    total_sacs += 1
-                    if fullmove <= 39:
-                        early_sacs += 1
-                    last_sac_ply = ply_idx
+        # Zero-engine EAS sacrifice heuristic: only count non-pawn sacrifices in non-lost
+        # games (win or draw) so uncompensated piece blunders in lost games do not inflate EAS.
+        if rec.player_score in (1.0, 0.5):
+            last_sac_ply = -10
+            for ply_idx, fullmove in player_move_plies:
+                if ply_idx - last_sac_ply < 6:
+                    continue
+                baseline = mat_diffs[ply_idx - 1]
+                if ply_idx + 4 < len(mat_diffs):
+                    after_reply = mat_diffs[ply_idx + 1]
+                    after_followup = mat_diffs[ply_idx + 4]
+                    if (baseline - after_reply) >= 2 and (baseline - after_followup) >= 2:
+                        total_sacs += 1
+                        if fullmove <= 39:
+                            early_sacs += 1
+                        last_sac_ply = ply_idx
 
     n_games = len(games)
     sac_rate = (total_sacs / n_games) if n_games > 0 else 0.0
@@ -746,6 +778,7 @@ def extract_middlegame_fens(
     min_candidates: int = 2,
     max_candidates: int = 4,
     max_blunder_cp: int = 100,
+    allow_single_game_split: bool = False,
 ) -> DatasetSplit:
     """
     Extract stylistic middlegame decision FENs and perform a game-grouped train/holdout split.
@@ -829,9 +862,12 @@ def extract_middlegame_fens(
                 reasons["tactical_mate"] += 1
                 continue
 
-            best_cp = best_res.score_cp
+            best_cp = best_res.clamped_cp()
             close_moves = [
-                r for r in pv_results if r.score_cp is not None and (best_cp - r.score_cp) <= ambiguity_window_cp
+                r
+                for r in pv_results
+                if (r.score_cp is not None or r.score_mate is not None)
+                and (best_cp - r.clamped_cp()) <= ambiguity_window_cp
             ]
             if not (min_candidates <= len(close_moves) <= max_candidates):
                 reasons["not_ambiguous"] += 1
@@ -880,12 +916,16 @@ def extract_middlegame_fens(
     train: List[MiddlegameSample] = []
 
     if len(game_ids) == 1:
-        # Single-game fixture fallback: split positions directly while respecting holdout_ratio
         only_samples = list(by_game[game_ids[0]])
         rng.shuffle(only_samples)
-        n_hold = min(max_holdout, max(1, int(len(only_samples) * holdout_ratio))) if len(only_samples) > 1 else 0
-        holdout = only_samples[:n_hold]
-        train = only_samples[n_hold : n_hold + max_train]
+        if allow_single_game_split and len(only_samples) > 1:
+            n_hold = min(max_holdout, max(1, int(len(only_samples) * holdout_ratio)))
+            holdout = only_samples[:n_hold]
+            train = only_samples[n_hold : n_hold + max_train]
+        else:
+            # Strict zero-game-leakage default: do not split a single game across train & holdout
+            holdout = []
+            train = only_samples[:max_train]
     else:
         target_holdout = min(max_holdout, max(1, int(len(candidates) * holdout_ratio))) if len(candidates) > 1 else 0
         for gid in game_ids:

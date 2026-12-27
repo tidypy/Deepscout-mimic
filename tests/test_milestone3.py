@@ -205,6 +205,9 @@ def test_iss03_strict_json_finite_guards_mate_none_empty_pv(tmp_path: Path) -> N
         gap, _, _ = compute_position_gap_cp(ev, sample, depth=6, mate_cp=10000, missing_pv_penalty_cp=500.0)
         assert math.isfinite(gap)
         assert 0.0 <= gap <= 20000.0
+        if mode in ("empty_pv", "none_score"):
+            # Missing engine score must be penalized (500.0), never collapsed to 0.0
+            assert gap == pytest.approx(500.0)
 
     # Verify JournalFileStorage accepts sanitized attributes without rejecting NaN/Inf
     dirty_attrs = {
@@ -426,3 +429,61 @@ def test_iss02_two_worker_sqlite_queue_executes_trial0_exactly_once(tmp_path: Pa
     assert dumped["is_custom"] is True
     assert dumped["options"]["UCI_LimitStrength"] is True
     assert dumped["options"]["UCI_Elo"] == 2750
+
+
+def test_hostile_judge_regressions(tmp_path: Path) -> None:
+    """Verify Hostile Judge v1 fixes: min_tier error, single-game zero-leakage, cross-handle journal sync."""
+    # 1. min_tier > 0 on DB lacking GameQuality raises ValueError (no silent degradation)
+    no_qual_db = tmp_path / "no_quality.sqlite"
+    conn = sqlite3.connect(str(no_qual_db))
+    try:
+        conn.execute("CREATE TABLE Games (WHITE TEXT, BLACK TEXT, RESULT TEXT, pgn TEXT)")
+        conn.execute("INSERT INTO Games VALUES ('Alice', 'Bob', '1-0', '1. e4 e5 1-0')")
+        conn.commit()
+    finally:
+        conn.close()
+
+    with pytest.raises(ValueError, match="GameQuality"):
+        load_player_games_from_sqlite(no_qual_db, "Alice", min_tier=3)
+
+    # 2. Single-game split preserves strict zero-leakage (holdout=[]) by default
+    pgn_one = tmp_path / "single.pgn"
+    pgn_one.write_text(
+        f'[Event "One"]\n[White "Alice"]\n[Black "Bob"]\n[Result "1-0"]\n\n{_SAMPLE_GAMES_PGN[0]}\n\n',
+        encoding="utf-8",
+    )
+    one_games = load_player_games(pgn_one, "Alice")
+    strict_split = extract_middlegame_fens("Alice", one_games, min_move=12, max_move=20, min_pieces=14)
+    assert len(strict_split.train) > 0 and len(strict_split.holdout) == 0
+
+    opt_in_split = extract_middlegame_fens(
+        "Alice", one_games, min_move=12, max_move=20, min_pieces=14, allow_single_game_split=True
+    )
+    assert len(opt_in_split.train) > 0 and len(opt_in_split.holdout) > 0
+
+    # 3. Cross-handle JournalFileStorage visibility (verifies rustuna 0.3.1 multi-worker sync)
+    jpath = tmp_path / "sync.journal.log"
+    qpath = tmp_path / "sync.queue.sqlite3"
+    s1 = rustuna.create_study(
+        study_name="sync_ns",
+        storage=JournalFileStorage(str(jpath)),
+        trial_queue=SQLite3TrialQueue(str(qpath), namespace="sync_ns"),
+        direction="minimize",
+        load_if_exists=True,
+    )
+    s2 = rustuna.create_study(
+        study_name="sync_ns",
+        storage=JournalFileStorage(str(jpath)),
+        trial_queue=SQLite3TrialQueue(str(qpath), namespace="sync_ns"),
+        direction="minimize",
+        load_if_exists=True,
+    )
+    try:
+        t0 = s1.ask()
+        t0.suggest_int("Weight_Pawns", 0, 200)
+        s1.tell(t0.number, 12.5)
+        assert len(s2.trials) == 1
+        assert s2.trials[0].values == [12.5]
+    finally:
+        del s1, s2
+        gc.collect()
