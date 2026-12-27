@@ -1,12 +1,12 @@
 # STATE.md — `deepscout-mimic`
 
-* **Phase:** 4 — Complete (All 4 Modes, CLI & Docs Verified; Ready for Real-Player Benchmark & Phase 2 DeepScout Wiring)
+* **Phase:** 5 — Complete (Benchmark Verified + Phase 2 Live DeepScout Wiring Verified)
 * **Branch:** `main`
-* **Goal:** Milestones 1–4 implemented, Hostile Judge approved (`sf_classical_weights.patch`, `duckdb_source.py`, `tuner.py`), 16/16 pytest checks passing in 3.46s, and `README.md` Under the Hood documented.
+* **Goal:** All 4 milestones complete, contrasting-player benchmark verified (`Patricia 4 v2` vs `Maia-2200` on copied `test_patricia2800Games_copy.sqlite`), and Phase 2 live editable wiring into DeepScout Chess FastAPI verified.
 * **Plan:**
-  - [x] 1. Milestone 1: Patched `SF_classical` (`9587eee`) built via portable `tools/w64devkit/` (`4746616` bit-exact bench nodes, 11 `Weight_*` UCI spin options, Hostile Judge approved).
-  - [x] 2. Milestone 2: Pure-Python headless core (`engine_manager`, `uci_inspector`, `repertoire_worker`, `polyglot_writer`, `pgn_writer`, `ply_utils`, `config`) fixing `ISS-04..06`.
-  - [x] 3. Milestone 3A/3B: `duckdb_source.py` (`ISS-07`) + `tuner.py` (`ISS-01..03`) implemented and Hostile Judge approved (`588c5eb`).
-  - [x] 4. Milestone 4: Wired Modes 1–4 pipeline (`modes.py`), standalone CLI/JSON-lines sidecar (`cli.py` + `deepscout-mimic` console script), `tests/test_milestone4.py`, and `README.md` Under the Hood section.
-  - [ ] 5. Optional next: Run real contrasting-player benchmark (e.g., Kramnik vs. Kasparov) on copied `.sqlite`/`.pgn` dataset, then Phase 2 live editable install (`pip install -e`) into DeepScout's `.venv`.
-* **Build:** `.venv\Scripts\python.exe -m pytest -v` | Status: `VERIFIED` (16 passed in 3.46s)
+  - [x] 1. Milestones 1–4 complete & Hostile Judge approved (`16/16` pytest passing, `4746616` bit-exact bench nodes).
+  - [x] 2. Contrasting-player benchmark (60 trials, 4 workers, engine-ambiguity-filtered `180 train + 50 holdout`, weights `[40..170]`):
+    * `Maia-2200` (`EAS=42.0`): holdout gap `49.20 → 46.26 cp`, Top-1 `30.0% → 36.0%`, Top-3 `64.0% → 68.0%` (`Pawns=125, Trades=130, Mobility=70`).
+    * `Patricia 4 v2` (`EAS=73.3`): train gap `54.01 → 36.74 cp`, holdout Top-3 `76.0% → 80.0%`, Top-1 `48.0% → 48.0%` (`Mobility=140, Knights=145, Pawns=45`).
+  - [x] 3. Phase 2 DeepScout wiring: `pip install -e C:\Users\Dev\Documents\APPS\Deepscout-mimic` in DeepScout `.venv`, mounted `core/features/mimic/router.py` (7 `/api/v1/mimic/*` routes) in `core/api/main.py`, verified OpenAPI & live async handlers.
+* **Build:** `.venv\Scripts\python.exe -m pytest -v` | Status: `VERIFIED` (16 passed)
