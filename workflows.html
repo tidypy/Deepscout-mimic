@@ -1,0 +1,847 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>deepscout-mimic — Interactive Feature Workflows</title>
+  <style>
+    :root {
+      --bg: #0d1117;
+      --surface: #161b22;
+      --surface-2: #1f2630;
+      --border: #30363d;
+      --text: #e6edf3;
+      --muted: #8b949e;
+      --accent: #58a6ff;
+      --accent-soft: rgba(88, 166, 255, 0.14);
+      --green: #3fb950;
+      --amber: #d29922;
+      --purple: #a371f7;
+      --rose: #f778ba;
+      --cyan: #39c5cf;
+      --radius: 12px;
+      --mono: "Cascadia Code", "Fira Code", Consolas, monospace;
+      --sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    }
+
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      background: var(--bg);
+      color: var(--text);
+      font-family: var(--sans);
+      line-height: 1.5;
+    }
+
+    header {
+      padding: 24px 32px 18px;
+      border-bottom: 1px solid var(--border);
+      background: linear-gradient(180deg, #131923 0%, var(--bg) 100%);
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+    }
+    .title-wrap h1 {
+      margin: 0;
+      font-size: 1.5rem;
+      letter-spacing: -0.02em;
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+    .badge {
+      font-size: 0.72rem;
+      padding: 3px 9px;
+      border-radius: 999px;
+      background: var(--accent-soft);
+      color: var(--accent);
+      border: 1px solid rgba(88, 166, 255, 0.35);
+      font-weight: 600;
+    }
+    .title-wrap p {
+      margin: 6px 0 0;
+      color: var(--muted);
+      font-size: 0.92rem;
+    }
+
+    .tabs {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      padding: 16px 32px;
+      border-bottom: 1px solid var(--border);
+      background: var(--surface);
+      position: sticky;
+      top: 0;
+      z-index: 20;
+    }
+    .tab-btn {
+      appearance: none;
+      border: 1px solid var(--border);
+      background: var(--surface-2);
+      color: var(--text);
+      padding: 9px 15px;
+      border-radius: 9px;
+      font-size: 0.88rem;
+      font-weight: 600;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      transition: all 0.15s ease;
+    }
+    .tab-btn:hover { border-color: var(--accent); transform: translateY(-1px); }
+    .tab-btn.active {
+      background: var(--accent-soft);
+      border-color: var(--accent);
+      color: #fff;
+      box-shadow: 0 0 0 1px rgba(88, 166, 255, 0.35);
+    }
+    .dot {
+      width: 9px;
+      height: 9px;
+      border-radius: 50%;
+      display: inline-block;
+    }
+
+    main {
+      max-width: 1380px;
+      margin: 0 auto;
+      padding: 24px 32px 56px;
+      display: grid;
+      grid-template-columns: minmax(0, 1.35fr) minmax(320px, 0.95fr);
+      gap: 24px;
+      align-items: start;
+    }
+    @media (max-width: 980px) {
+      main { grid-template-columns: 1fr; padding: 18px; }
+      header, .tabs { padding-left: 18px; padding-right: 18px; }
+    }
+
+    .panel {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 20px 22px;
+    }
+    .panel-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-start;
+      gap: 12px;
+      margin-bottom: 16px;
+    }
+    .panel-header h2 {
+      margin: 0;
+      font-size: 1.2rem;
+    }
+    .panel-header p {
+      margin: 4px 0 0;
+      color: var(--muted);
+      font-size: 0.9rem;
+    }
+
+    .controls {
+      display: flex;
+      gap: 8px;
+      flex-shrink: 0;
+    }
+    .ctrl-btn {
+      border: 1px solid var(--border);
+      background: var(--surface-2);
+      color: var(--text);
+      padding: 6px 12px;
+      border-radius: 8px;
+      font-size: 0.82rem;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    .ctrl-btn:hover { border-color: var(--accent); }
+    .ctrl-btn:disabled { opacity: 0.4; cursor: not-allowed; }
+
+    /* Vertical interactive workflow stepper */
+    .flow-list {
+      display: flex;
+      flex-direction: column;
+      gap: 0;
+    }
+    .flow-item {
+      display: flex;
+      flex-direction: column;
+      align-items: stretch;
+    }
+    .node-card {
+      position: relative;
+      display: grid;
+      grid-template-columns: 38px 1fr auto;
+      gap: 12px;
+      align-items: center;
+      padding: 13px 15px;
+      border-radius: 10px;
+      border: 1px solid var(--border);
+      background: var(--surface-2);
+      cursor: pointer;
+      transition: all 0.15s ease;
+    }
+    .node-card:hover {
+      border-color: var(--accent);
+      background: #232c38;
+    }
+    .node-card.active {
+      border-color: var(--accent);
+      background: rgba(88, 166, 255, 0.12);
+      box-shadow: 0 0 0 1px rgba(88, 166, 255, 0.35);
+    }
+    .step-num {
+      width: 34px;
+      height: 34px;
+      border-radius: 9px;
+      display: grid;
+      place-items: center;
+      font-weight: 700;
+      font-size: 0.88rem;
+      background: #0d1117;
+      border: 1px solid var(--border);
+      color: var(--accent);
+    }
+    .node-card.active .step-num {
+      background: var(--accent);
+      color: #0d1117;
+      border-color: var(--accent);
+    }
+    .node-title {
+      font-weight: 650;
+      font-size: 0.96rem;
+    }
+    .node-sub {
+      color: var(--muted);
+      font-size: 0.83rem;
+      margin-top: 2px;
+    }
+    .pill {
+      font-family: var(--mono);
+      font-size: 0.72rem;
+      padding: 3px 8px;
+      border-radius: 6px;
+      background: #0d1117;
+      border: 1px solid var(--border);
+      color: var(--muted);
+      white-space: nowrap;
+    }
+
+    .arrow {
+      height: 22px;
+      display: flex;
+      align-items: center;
+      padding-left: 31px;
+      color: var(--muted);
+      font-size: 0.82rem;
+      gap: 8px;
+    }
+    .arrow-line {
+      width: 2px;
+      height: 100%;
+      background: var(--border);
+      position: relative;
+    }
+    .arrow-line::after {
+      content: "";
+      position: absolute;
+      bottom: 0;
+      left: -3px;
+      border-left: 4px solid transparent;
+      border-right: 4px solid transparent;
+      border-top: 6px solid var(--muted);
+    }
+
+    /* Inspector panel */
+    .inspector {
+      position: sticky;
+      top: 76px;
+      display: flex;
+      flex-direction: column;
+      gap: 16px;
+    }
+    .kv-grid {
+      display: grid;
+      grid-template-columns: 1fr;
+      gap: 10px;
+    }
+    .kv-box {
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+      border-radius: 9px;
+      padding: 11px 13px;
+    }
+    .kv-label {
+      font-size: 0.72rem;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      color: var(--muted);
+      margin-bottom: 4px;
+      font-weight: 700;
+    }
+    .kv-val {
+      font-size: 0.88rem;
+      color: var(--text);
+    }
+    .kv-val code {
+      font-family: var(--mono);
+      font-size: 0.82rem;
+      color: var(--cyan);
+    }
+
+    .code-wrap {
+      position: relative;
+      background: #0b0f14;
+      border: 1px solid var(--border);
+      border-radius: 9px;
+      padding: 12px 14px;
+      font-family: var(--mono);
+      font-size: 0.79rem;
+      color: #c9d1d9;
+      overflow-x: auto;
+      white-space: pre-wrap;
+      word-break: break-word;
+    }
+    .copy-btn {
+      position: absolute;
+      top: 8px;
+      right: 8px;
+      border: 1px solid var(--border);
+      background: var(--surface-2);
+      color: var(--text);
+      border-radius: 6px;
+      padding: 4px 8px;
+      font-size: 0.72rem;
+      cursor: pointer;
+    }
+    .copy-btn:hover { border-color: var(--accent); }
+
+    .tags {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      margin-top: 4px;
+    }
+    .tag {
+      font-size: 0.74rem;
+      padding: 2px 8px;
+      border-radius: 999px;
+      border: 1px solid rgba(63, 185, 80, 0.35);
+      background: rgba(63, 185, 80, 0.12);
+      color: var(--green);
+      font-weight: 600;
+    }
+    .tag.warn {
+      border-color: rgba(210, 153, 34, 0.45);
+      background: rgba(210, 153, 34, 0.12);
+      color: var(--amber);
+    }
+
+    .bench-table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 0.82rem;
+      margin-top: 8px;
+    }
+    .bench-table th, .bench-table td {
+      text-align: left;
+      padding: 7px 8px;
+      border-bottom: 1px solid var(--border);
+    }
+    .bench-table th { color: var(--muted); font-weight: 600; }
+    .note-box {
+      margin-top: 10px;
+      font-size: 0.82rem;
+      color: #e3b341;
+      background: rgba(210, 153, 34, 0.1);
+      border: 1px solid rgba(210, 153, 34, 0.35);
+      border-radius: 8px;
+      padding: 9px 11px;
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="title-wrap">
+      <h1>
+        <span>deepscout-mimic</span>
+        <span class="badge">Interactive Feature Workflows</span>
+      </h1>
+      <p>Click any workflow tab above and step through each stage to inspect modules, inputs, outputs, guardrails, CLI commands, and FastAPI payloads.</p>
+    </div>
+    <div class="tags">
+      <span class="tag">SF_classical 9587eee (4,746,616 bench nodes)</span>
+      <span class="tag">16/16 pytest passing</span>
+      <span class="tag">Zero-PATH .venv + w64devkit</span>
+    </div>
+  </header>
+
+  <nav class="tabs" id="tabBar"></nav>
+
+  <main>
+    <section class="panel">
+      <div class="panel-header">
+        <div>
+          <h2 id="flowTitle"></h2>
+          <p id="flowSummary"></p>
+        </div>
+        <div class="controls">
+          <button class="ctrl-btn" id="prevBtn">← Prev</button>
+          <button class="ctrl-btn" id="nextBtn">Next →</button>
+        </div>
+      </div>
+      <div class="flow-list" id="flowList"></div>
+    </section>
+
+    <aside class="inspector">
+      <div class="panel">
+        <div class="panel-header" style="margin-bottom: 12px;">
+          <div>
+            <h2 id="stepHeading">Stage Details</h2>
+            <p id="stepModule"></p>
+          </div>
+          <span class="pill" id="stepBadge"></span>
+        </div>
+        <div class="kv-grid">
+          <div class="kv-box">
+            <div class="kv-label">What Happens</div>
+            <div class="kv-val" id="stepDesc"></div>
+          </div>
+          <div class="kv-box">
+            <div class="kv-label">Inputs → Outputs</div>
+            <div class="kv-val" id="stepIO"></div>
+          </div>
+          <div class="kv-box">
+            <div class="kv-label">Guardrails & Acceptance Checks</div>
+            <div class="tags" id="stepChecks"></div>
+          </div>
+        </div>
+      </div>
+
+      <div class="panel">
+        <div class="kv-label" style="margin-bottom: 8px;">CLI Command (Standalone)</div>
+        <div class="code-wrap">
+          <button class="copy-btn" data-copy="cliCode">Copy</button>
+          <code id="cliCode"></code>
+        </div>
+        <div class="kv-label" style="margin: 14px 0 8px;">DeepScout FastAPI Endpoint (Phase 2)</div>
+        <div class="code-wrap">
+          <button class="copy-btn" data-copy="apiCode">Copy</button>
+          <code id="apiCode"></code>
+        </div>
+      </div>
+
+      <div class="panel" id="benchCard" style="display:none;">
+        <div class="kv-label">Empirical Benchmark (Copied test_patricia2800Games.sqlite, 60 Trials, 4 Workers, Depth 6)</div>
+        <table class="bench-table">
+          <thead>
+            <tr>
+              <th>Player</th>
+              <th>EAS</th>
+              <th>Holdout Gap</th>
+              <th>Top-1</th>
+              <th>Top-3</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td><strong>Maia-2200</strong></td>
+              <td>42.0</td>
+              <td>49.20 → <strong>46.26 cp</strong></td>
+              <td>30% → <strong>36%</strong></td>
+              <td>64% → <strong>68%</strong></td>
+            </tr>
+            <tr>
+              <td><strong>Patricia 4 v2</strong></td>
+              <td>73.3</td>
+              <td>75.64 → 86.82 cp</td>
+              <td>48% → 48%</td>
+              <td>76% → <strong>80%</strong></td>
+            </tr>
+          </tbody>
+        </table>
+        <div class="note-box">
+          <strong>Honest Caveat:</strong> Converges cleanly for positional players (Maia-2200). Hyper-tactical players (Patricia 4 v2) show unresolved holdout gap noise/overfit at <code>depth=6</code> / 50 holdout FENs — use deeper <code>filter_depth</code> (8–10) and 100+ holdout FENs for ultra-tactical targets.
+        </div>
+      </div>
+    </aside>
+  </main>
+
+  <script>
+    const WORKFLOWS = [
+      {
+        id: "mode1",
+        label: "Mode 1: Player Emulator",
+        color: "#58a6ff",
+        summary: "Tunes 11 pure-HCE UCI weights in patched Stockfish SF_classical via Rustuna until the engine reproduces a player's middlegame choices.",
+        showBench: true,
+        cli: `.\\.venv\\Scripts\\deepscout-mimic.exe emulator \\\n  --source samples\\games.sqlite \\\n  --player "Maia-2200" \\\n  --engine engines\\sf_classical_mimic.exe \\\n  --output-dir out\\maia2200 \\\n  --trials 60 --workers 4 --depth 7 \\\n  --engine-filter --elo 2200 --json`,
+        api: `POST /api/v1/mimic/mode1/emulator\n{\n  "source_db": "samples/test_patricia2800Games_copy.sqlite",\n  "player_name": "Maia-2200",\n  "engine_path": "C:\\\\...\\\\engines\\\\sf_classical_mimic.exe",\n  "n_trials": 60,\n  "n_workers": 4,\n  "search_depth": 7,\n  "use_engine_ambiguity_filter": true,\n  "target_elo": 2200\n}`,
+        steps: [
+          {
+            title: "Read-Only Game Ingestion",
+            sub: "DuckDB ATTACH (READ_ONLY) or PGN fallback",
+            module: "duckdb_source.py :: load_player_games()",
+            badge: "ISS-07",
+            desc: "Attaches a copied DeepScout .sqlite/.lcdb file via DuckDB READ_ONLY mode inside try/finally: con.close(). Filters metadata with parameterized LOWER(TRIM(...)) SQL, optional GameQuality DERIVED_TIER join on GAME_ID UUID4, and decodes pgn, bytes _DATA_, XPV, and [SetUp]/[FEN] on-demand in Python.",
+            io: "Copied .sqlite / .pgn + player_name → List[GameRecord] (missing Elo stays None; '*' stays None)",
+            checks: ["Zero live DB writes", "No SQL BLOB regex", "Quoted path/name safe", "Throws if min_tier lacks GameQuality"]
+          },
+          {
+            title: "Zero-Engine EAS Style Vector",
+            sub: "Quantifies aggressiveness, sacrifices, and reciprocal trades",
+            module: "duckdb_source.py :: compute_eas_vector()",
+            badge: "Zero-Engine",
+            desc: "Walks every game without launching an engine to compute wins/draws/losses, outcome-gated sacrifices (non-lost games), early sacs (<= move 39), short wins (<= 49 moves), bad draws, average win length, reciprocal middlegame trade rate, and a normalized 0-100 EAS score.",
+            io: "List[GameRecord] → EASStyleVector",
+            checks: ["'*' excluded from W/D/L", "Blunders in lost games excluded from sacs", "Reciprocal trade counting"]
+          },
+          {
+            title: "Stylistic Middlegame FEN Extraction",
+            sub: "Moves 12-32, >= 14 pieces, Zobrist dedup + optional ambiguity filter",
+            module: "duckdb_source.py :: extract_middlegame_fens()",
+            badge: "Zero Leakage",
+            desc: "Selects non-check middlegame positions on the player's turn, skips immediate forced recaptures, deduplicates by Polyglot Zobrist hash, and (with --engine-filter) keeps only positions with 2-4 moves within 60 cp where the human move is non-blunder. Splits into train and holdout grouped strictly by game_id.",
+            io: "List[GameRecord] → DatasetSplit(train, holdout, filtered_out_reasons)",
+            checks: ["Disjoint game_id train/holdout", "Honors [SetUp]/[FEN]", "Clamped cp consistency"]
+          },
+          {
+            title: "Coordinator Enqueues Baseline Trial #0",
+            sub: "Shared SQLite3TrialQueue + JournalFileStorage",
+            module: "tuner.py :: run_tuning()",
+            badge: "ISS-02",
+            desc: "Introspects tunable Weight_* options dynamically via UCI handshake, creates the Rustuna study over shared JournalFileStorage and SQLite3TrialQueue, and enqueues Trial #0 (all Weight_* = 100) once BEFORE spawning Windows worker processes.",
+            io: "TunerConfig + weight_names → Shared queue & journal ready for N workers",
+            checks: ["Trial #0 executes exactly once", "Auto workers = logical_cpus - 2", "Handles released with gc.collect()"]
+          },
+          {
+            title: "Parallel Rustuna Optimization Loop",
+            sub: "In-place reconfigure(), root_moves scoring, < 25% early-stopping",
+            module: "tuner.py :: _tuner_worker_entry() + evaluate_fen_batch()",
+            badge: "ISS-01 / ISS-03 / ISS-05",
+            desc: "Each worker spawns one single-threaded sf_classical_mimic.exe and reconfigures weights in-place (same PID, TT.clear() on every weight change). Minimizes Centipawn Gap Loss = mean(max(0, eval(best) - eval(player_move))). Aborts bad trials at 20% (< 25%) of FENs with a finite penalized score.",
+            io: "Train FENs + candidate weights → Finite Centipawn Gap Loss + sanitized JSON attrs",
+            checks: ["Same PID across trials", "Mate clamped ±10000 cp", "Missing score penalized (never 0 gap)", "allow_nan=False JSON"]
+          },
+          {
+            title: "Holdout Validation & Profile Export",
+            sub: "Baseline vs Best (Gap, Top-1%, Top-3%) + post-tuning UCI_Elo",
+            module: "tuner.py :: build_custom_engine_profile()",
+            badge: "DeepScout Ready",
+            desc: "Evaluates both Trial #0 baseline and the winning weights on the unseen holdout split with MultiPV=3 (measuring Gap cp, Top-1%, and Top-3% agreement). Applies UCI_LimitStrength + UCI_Elo AFTER style tuning and writes a DeepScout custom_engines.json-compatible profile.",
+            io: "Best weights + optional target_elo → <id>_profile.json (CustomEngineProfile)",
+            checks: ["Top-1 & Top-3 tracked", "UCI_Elo clamped 1350-2850", "Komodo mutex safe"]
+          }
+        ]
+      },
+      {
+        id: "mode2",
+        label: "Mode 2: Player Repertoire",
+        color: "#3fb950",
+        summary: "Deduplicates a player's actual opening lines by Polyglot Zobrist hash and exports a frequency-weighted .bin book + optional annotated tabiya PGN.",
+        showBench: false,
+        cli: `.\\.venv\\Scripts\\deepscout-mimic.exe repertoire \\\n  --source samples\\games.sqlite \\\n  --player "Kasparov" \\\n  --output-bin out\\kasparov_rep.bin \\\n  --output-pgn out\\kasparov_rep.pgn \\\n  --max-ply 24 --min-count 1 --json`,
+        api: `POST /api/v1/mimic/mode2/repertoire\n{\n  "source_db": "samples/patriciaTourny_copy.sqlite",\n  "player_name": "Alekhine, Alexander",\n  "output_bin": "out/alekhine.bin",\n  "output_pgn": "out/alekhine.pgn",\n  "max_opening_ply": 24,\n  "min_count": 1\n}`,
+        steps: [
+          {
+            title: "Load Target Player Games",
+            sub: "Read-only DuckDB attach or PGN fallback",
+            module: "duckdb_source.py :: load_player_games()",
+            badge: "ISS-07",
+            desc: "Loads all matching games for the target player from a copied DeepScout SQLite fixture or PGN file with optional DERIVED_TIER gating.",
+            io: "source_path + player_name → List[GameRecord]",
+            checks: ["Read-only SQLite attach", "Case/trim normalized player match"]
+          },
+          {
+            title: "Walk Opening Plies & Zobrist Deduplicate",
+            sub: "Ply 1 through max_opening_ply (default 24)",
+            module: "duckdb_source.py :: extract_tabiya_stats()",
+            badge: "Zobrist Dedup",
+            desc: "Replays each game from start_fen (honoring [SetUp]/[FEN]) and aggregates every player-turn opening move by (polyglot_zobrist_hash, move_uci), tracking exact frequency counts and W/D/L outcomes.",
+            io: "List[GameRecord] → List[TabiyaStat] sorted by frequency",
+            checks: ["Transpositions merged by Zobrist hash", "'*' excluded from win_rate"]
+          },
+          {
+            title: "Encode Frequency-Weighted Polyglot .bin",
+            sub: "King-captures-rook castling + descending weight sort",
+            module: "polyglot_writer.py :: PolyglotWriter",
+            badge: "Polyglot Spec",
+            desc: "Writes big-endian 16-byte Polyglot entries (>QHHI) with weight = min(65535, count * weight_scale). Encodes standard castling (e1g1/e1c1/e8g8/e8c8) as king-captures-rook (e1h1/e1a1/e8h8/e8a8) and sorts each Zobrist bucket by descending weight.",
+            io: "List[TabiyaStat] → .bin Polyglot opening book",
+            checks: ["Round-trip verified via chess.polyglot.open_reader", "Castling spec-compliant", "Weights capped at uint16 max"]
+          },
+          {
+            title: "Optional Annotated Tabiya PGN Export",
+            sub: "FEN-based PGN cards with count & W/D/L comments",
+            module: "modes.py :: run_mode2_player_repertoire() + pgn_writer.py",
+            badge: "Optional PGN",
+            desc: "When --output-pgn is supplied, exports the top tabiyas as clean UTF-8 PGN entries with [SetUp '1'], [FEN '...'], and move comments showing frequency, W/D/L, and score %.",
+            io: "Top TabiyaStats → .pgn file + RepertoireOutput JSON",
+            checks: ["Strict UTF-8 ISO PGN", "Auto-creates parent dirs"]
+          }
+        ]
+      },
+      {
+        id: "mode3",
+        label: "Mode 3: Anti-Player Repertoire",
+        color: "#f778ba",
+        summary: "Targets a player's lowest win-rate opening tabiyas to construct a counter-repertoire .bin book and PGN, optionally reinforced by live engine probes.",
+        showBench: false,
+        cli: `.\\.venv\\Scripts\\deepscout-mimic.exe anti-repertoire \\\n  --source samples\\games.sqlite \\\n  --player "Kasparov" \\\n  --output-bin out\\anti_kasparov.bin \\\n  --output-pgn out\\anti_kasparov.pgn \\\n  --engine engines\\sf_classical_mimic.exe \\\n  --depth 8 --max-win-rate 0.50 --json`,
+        api: `POST /api/v1/mimic/mode3/anti-repertoire\n{\n  "source_db": "samples/patriciaTourny_copy.sqlite",\n  "player_name": "Alekhine, Alexander",\n  "output_bin": "out/anti_alekhine.bin",\n  "engine_path": "C:\\\\...\\\\engines\\\\sf_classical_mimic.exe",\n  "engine_depth": 8,\n  "max_target_win_rate": 0.50\n}`,
+        steps: [
+          {
+            title: "Load Target Player Games",
+            sub: "Read-only SQLite/PGN ingestion",
+            module: "duckdb_source.py :: load_player_games()",
+            badge: "ISS-07",
+            desc: "Loads the target player's historical games from a copied DeepScout database or PGN file.",
+            io: "source_path + player_name → List[GameRecord]",
+            checks: ["Read-only DuckDB attach", "Zero live DB locks"]
+          },
+          {
+            title: "Extract Opponent-Turn Counter Tabiyas",
+            sub: "Ranks lines by lowest target-player win rate",
+            module: "modes.py :: _extract_opponent_counter_tabiyas()",
+            badge: "Counter-Side",
+            desc: "Records every opening position where the OPPONENT (you, preparing against the target) is to move, tracking the target player's W/D/L outcome after each opponent move. Sorts ascending by target win_rate and descending by frequency.",
+            io: "List[GameRecord] → Weakest opponent-turn TabiyaStats",
+            checks: ["Opponent-turn perspective", "Filters target win_rate <= max_target_win_rate"]
+          },
+          {
+            title: "Optional Live Engine Reinforcement",
+            sub: "Confirms or patches counter-moves at configurable depth",
+            module: "engine_manager.py :: EngineManager.analyze()",
+            badge: "Optional Engine",
+            desc: "When --engine is supplied, runs a single-threaded UCI engine on top weak tabiyas to confirm the strongest objective counter-move and add it to the counter book alongside empirically successful human replies.",
+            io: "Weak TabiyaStats + UCI engine → Reinforced counter moves + eval annotations",
+            checks: ["Real uciok + ping() handshake", "Clean engine.close() in finally"]
+          },
+          {
+            title: "Inverse-Win-Rate Polyglot Book & PGN",
+            sub: "Higher book weight on lines where target scores worst",
+            module: "polyglot_writer.py + pgn_writer.py",
+            badge: "Playable .bin",
+            desc: "Computes anti_weight proportional to (1.0 - target_win_rate) * count, writes a sorted Polyglot .bin book playable directly from the counter-repertoire side, and optionally exports annotated PGN lines.",
+            io: "Selected counter lines → Counter .bin + optional .pgn + RepertoireOutput JSON",
+            checks: ["Verified playable via chess.polyglot.open_reader", "Target win-rate % logged in PGN comments"]
+          }
+        ]
+      },
+      {
+        id: "mode4",
+        label: "Mode 4: Anti-Player Emulator",
+        color: "#a371f7",
+        summary: "Inverts a target player's zero-engine EAS style vector into a neutralizing sparring engine profile (e.g., high-EAS attacker → prophylactic grinder).",
+        showBench: false,
+        cli: `.\\.venv\\Scripts\\deepscout-mimic.exe anti-emulator \\\n  --source samples\\games.sqlite \\\n  --player "Patricia 4 v2 4 v2" \\\n  --engine engines\\sf_classical_mimic.exe \\\n  --output-dir out\\anti_patricia \\\n  --elo 2650 --json`,
+        api: `POST /api/v1/mimic/mode4/anti-emulator\n{\n  "source_db": "samples/test_patricia2800Games_copy.sqlite",\n  "player_name": "Karpov",\n  "engine_path": "C:\\\\...\\\\engines\\\\sf_classical_mimic.exe",\n  "target_elo": 2650\n}`,
+        steps: [
+          {
+            title: "Zero-Engine EAS Profiling",
+            sub: "Reads games and computes 0-100 aggressiveness index",
+            module: "duckdb_source.py :: load_player_games() + compute_eas_vector()",
+            badge: "Fast (< 1s)",
+            desc: "Extracts the target player's games and computes their EAS style vector (sacrifices, short wins, bad draws, reciprocal middlegame trades) with zero engine search required.",
+            io: "Copied .sqlite / .pgn → EASStyleVector",
+            checks: ["Zero engine time required", "Truthful missing-data handling"]
+          },
+          {
+            title: "Invert EAS Style Vector",
+            sub: "Maps target EAS delta [-1, +1] to counter HCE weights",
+            module: "duckdb_source.py :: EASStyleVector.suggested_anti_weights()",
+            badge: "Style Inversion",
+            desc: "High-EAS attackers (EAS >= 55) are countered with a Prophylactic Grinder (high Weight_KingDefense, Weight_Trades, Weight_Pawns; negative Contempt). Low-EAS grinders (EAS <= 45) are countered with a Sharp Attacking Challenger (high Weight_KingAttack, Weight_Mobility, Weight_Initiative; positive Contempt).",
+            io: "EASStyleVector → Dict[str, int] (11 Weight_* + Contempt)",
+            checks: ["Clamped to safe [40..165] weight bounds", "Contempt within SF_classical [-100..100]"]
+          },
+          {
+            title: "Build DeepScout Custom Engine Profile",
+            sub: "Applies optional UCI_LimitStrength + UCI_Elo",
+            module: "tuner.py :: build_custom_engine_profile()",
+            badge: "DeepScout Ready",
+            desc: "Wraps the inverted HCE weights, optional Contempt, and optional UCI_Elo strength cap into a validated CustomEngineProfile JSON matching DeepScout's UserData/custom_engines.json format.",
+            io: "Inverted weights + target_elo → anti_<player>_profile.json",
+            checks: ["Drop-in custom_engines.json schema", "Komodo mutex sanitized"]
+          }
+        ]
+      },
+      {
+        id: "phase2",
+        label: "Phase 2: DeepScout Integration",
+        color: "#39c5cf",
+        summary: "Zero-mingling architecture connecting standalone deepscout-mimic into DeepScout Chess's Tauri v2 + FastAPI sidecar via live editable install.",
+        showBench: false,
+        cli: `# Inside DeepScout's .venv (one-time live editable link):\n& "C:\\Users\\Dev\\Documents\\APPS\\lucaschessR6-main - TAURI\\.venv\\Scripts\\python.exe" -m pip install -e C:\\Users\\Dev\\Documents\\APPS\\Deepscout-mimic`,
+        api: `Mounted Routes on DeepScout core/api/main.py:\n  GET  /api/v1/mimic/health\n  POST /api/v1/mimic/inspect-uci\n  POST /api/v1/mimic/profile-eas\n  POST /api/v1/mimic/mode1/emulator\n  POST /api/v1/mimic/mode2/repertoire\n  POST /api/v1/mimic/mode3/anti-repertoire\n  POST /api/v1/mimic/mode4/anti-emulator`,
+        steps: [
+          {
+            title: "DeepScout Tauri / React Frontend",
+            sub: "Calls local FastAPI sidecar over HTTP JSON",
+            module: "lucaschessR6-main - TAURI (Frontend)",
+            badge: "Tauri v2",
+            desc: "The React UI invokes /api/v1/mimic/* endpoints without knowing anything about Rustuna, DuckDB internals, or the standalone repository layout.",
+            io: "JSON request payload → Profile JSON / .bin book metadata",
+            checks: ["Separate git histories", "No frontend coupling in deepscout-mimic"]
+          },
+          {
+            title: "DeepScout FastAPI Router",
+            sub: "Non-blocking threadpool bridge in core/features/mimic/router.py",
+            module: "core/features/mimic/router.py → core/api/main.py",
+            badge: "7 OpenAPI Routes",
+            desc: "Mounts APIRouter(prefix='/api/v1/mimic') on DeepScout's FastAPI app and offloads all DuckDB and UCI engine calls via FastAPI's run_in_threadpool() so the event loop never stalls.",
+            io: "HTTP request → run_in_threadpool(deepscout_mimic.*)",
+            checks: ["All 7 routes verified in app.openapi()", "Zero FastAPI imports inside deepscout_mimic"]
+          },
+          {
+            title: "Editable Package Import (Zero ../ Hacks)",
+            sub: "Separate .venv, explicit namespace src/deepscout_mimic/",
+            module: "Deepscout-mimic/src/deepscout_mimic/__init__.py",
+            badge: "pip install -e",
+            desc: "DeepScout's .venv imports deepscout_mimic directly via editable wheel. Edits in Deepscout-mimic reflect live in DeepScout while keeping C++ tools (tools/w64devkit/) and test fixtures completely isolated.",
+            io: "import deepscout_mimic → Live pure-Python package",
+            checks: ["Zero sys.path / ../ imports", "Zero PyQt6/PySide6 imports"]
+          },
+          {
+            title: "Read-Only DB + Patched SF_classical Binary",
+            sub: "Produces DeepScout custom_engines.json profiles + .bin books",
+            module: "engines/sf_classical_mimic.exe + DuckDB READ_ONLY",
+            badge: "Trust Ladder Safe",
+            desc: "Reads SQLite databases strictly via DuckDB READ_ONLY attach (zero schema mutations) and runs the Hostile-Judge-approved SF_classical binary (4,746,616 bit-exact baseline bench nodes).",
+            io: "SQLite DB + SF_classical → custom_engines.json profile + Polyglot .bin",
+            checks: ["Zero DB schema mutations", "Bit-exact bench verified", "Hostile Judge approved"]
+          }
+        ]
+      }
+    ];
+
+    let activeFlowIdx = 0;
+    let activeStepIdx = 0;
+
+    const tabBar = document.getElementById("tabBar");
+    const flowTitle = document.getElementById("flowTitle");
+    const flowSummary = document.getElementById("flowSummary");
+    const flowList = document.getElementById("flowList");
+    const prevBtn = document.getElementById("prevBtn");
+    const nextBtn = document.getElementById("nextBtn");
+    const stepHeading = document.getElementById("stepHeading");
+    const stepModule = document.getElementById("stepModule");
+    const stepBadge = document.getElementById("stepBadge");
+    const stepDesc = document.getElementById("stepDesc");
+    const stepIO = document.getElementById("stepIO");
+    const stepChecks = document.getElementById("stepChecks");
+    const cliCode = document.getElementById("cliCode");
+    const apiCode = document.getElementById("apiCode");
+    const benchCard = document.getElementById("benchCard");
+
+    function renderTabs() {
+      tabBar.innerHTML = "";
+      WORKFLOWS.forEach((wf, idx) => {
+        const btn = document.createElement("button");
+        btn.className = "tab-btn" + (idx === activeFlowIdx ? " active" : "");
+        btn.innerHTML = `<span class="dot" style="background:${wf.color}"></span>${wf.label}`;
+        btn.onclick = () => {
+          activeFlowIdx = idx;
+          activeStepIdx = 0;
+          render();
+        };
+        tabBar.appendChild(btn);
+      });
+    }
+
+    function renderFlow() {
+      const wf = WORKFLOWS[activeFlowIdx];
+      flowTitle.textContent = wf.label;
+      flowSummary.textContent = wf.summary;
+      cliCode.textContent = wf.cli;
+      apiCode.textContent = wf.api;
+      benchCard.style.display = wf.showBench ? "block" : "none";
+
+      flowList.innerHTML = "";
+      wf.steps.forEach((st, idx) => {
+        const item = document.createElement("div");
+        item.className = "flow-item";
+
+        const card = document.createElement("div");
+        card.className = "node-card" + (idx === activeStepIdx ? " active" : "");
+        card.innerHTML = `
+          <div class="step-num">${idx + 1}</div>
+          <div>
+            <div class="node-title">${st.title}</div>
+            <div class="node-sub">${st.sub}</div>
+          </div>
+          <span class="pill">${st.badge}</span>
+        `;
+        card.onclick = () => {
+          activeStepIdx = idx;
+          render();
+        };
+        item.appendChild(card);
+
+        if (idx < wf.steps.length - 1) {
+          const arrow = document.createElement("div");
+          arrow.className = "arrow";
+          arrow.innerHTML = `<span class="arrow-line"></span>`;
+          item.appendChild(arrow);
+        }
+        flowList.appendChild(item);
+      });
+
+      const st = wf.steps[activeStepIdx];
+      stepHeading.textContent = `Step ${activeStepIdx + 1}: ${st.title}`;
+      stepModule.textContent = st.module;
+      stepBadge.textContent = st.badge;
+      stepDesc.textContent = st.desc;
+      stepIO.innerHTML = `<code>${st.io}</code>`;
+      stepChecks.innerHTML = "";
+      st.checks.forEach(c => {
+        const span = document.createElement("span");
+        span.className = "tag";
+        span.textContent = "✓ " + c;
+        stepChecks.appendChild(span);
+      });
+
+      prevBtn.disabled = activeStepIdx === 0;
+      nextBtn.disabled = activeStepIdx === wf.steps.length - 1;
+    }
+
+    function render() {
+      renderTabs();
+      renderFlow();
+    }
+
+    prevBtn.onclick = () => {
+      if (activeStepIdx > 0) { activeStepIdx--; render(); }
+    };
+    nextBtn.onclick = () => {
+      const wf = WORKFLOWS[activeFlowIdx];
+      if (activeStepIdx < wf.steps.length - 1) { activeStepIdx++; render(); }
+    };
+
+    document.addEventListener("keydown", (e) => {
+      if (e.key === "ArrowDown" || e.key === "ArrowRight") nextBtn.click();
+      if (e.key === "ArrowUp" || e.key === "ArrowLeft") prevBtn.click();
+    });
+
+    document.querySelectorAll(".copy-btn").forEach(btn => {
+      btn.onclick = async () => {
+        const target = document.getElementById(btn.dataset.copy);
+        try {
+          await navigator.clipboard.writeText(target.textContent);
+          const old = btn.textContent;
+          btn.textContent = "Copied!";
+          setTimeout(() => { btn.textContent = old; }, 1200);
+        } catch {
+          btn.textContent = "Select & Ctrl+C";
+        }
+      };
+    });
+
+    render();
+  </script>
+</body>
+</html>
