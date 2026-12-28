@@ -45,9 +45,10 @@ For human sparring (< 2850 Elo), NNUE strength is counterproductive because neur
    * Coordinates parallel Windows `spawn` workers (`logical_cpus - 2`, `Threads = 1` per worker) over `SQLite3TrialQueue` + `JournalFileStorage`, pre-enqueuing Trial #0 (`all Weight_* = 100`) and optional Trial #1 (`EASStyleVector.suggested_mimic_weights()`) before spawning.
    * Uses a one-sided anti-deflation Centipawn Gap Loss (`gap / min(1.0, max(0.40, mean(Weight_*) / 100))`) during optimization—blocking both `< 100` global weight deflation and `> 100` dummy-weight denominator inflation—while reporting holdout comparisons strictly in un-rescaled raw centipawns (`scale = 1.0`). Enforces manual early-stopping at `< 25%` of training FENs and strict RFC 8259 JSON finiteness (`±10000` cp mate clamp, finite missing-score penalties, `math.isfinite()` guards).
    * Evaluates holdout Centipawn Gap Loss plus Top-1 / Top-3 move agreement and exports DeepScout `UserData/custom_engines.json`-compatible profiles with `UCI_LimitStrength` + `UCI_Elo` applied *after* style tuning.
-4. **4-Mode CLI, Repertoire Builders & Styled Move Selector (`src/deepscout_mimic/modes.py`, `move_selector.py`, `cli.py`, `polyglot_writer.py`):**
-   * Exposes `deepscout-mimic` subcommands (`emulator`, `repertoire`, `anti-repertoire`, `anti-emulator`, `select-move`, `inspect-uci`) with `--json` line output for standalone CLI or DeepScout Tauri/FastAPI sidecar integration.
-   * `move_selector.py` wraps **any** UCI engine (tuned `SF_classical` HCE or Stockfish NNUE) with a pure-Python `MultiPV=4` + depth-6 `MultiPV=2` reply-fragility layer (`normal`, `tricky !?`, `brilliant !!`, `solid`, `endgame`) powering Mode 3 counter-repertoires and live sparring bots via `POST /api/v1/mimic/select-move`.
+4. **4-Mode CLI, Repertoire Builders, 7-Style Move Selector & Persona Bots (`src/deepscout_mimic/modes.py`, `move_selector.py`, `trap_book.py`, `cli.py`, `polyglot_writer.py`):**
+   * Exposes `deepscout-mimic` subcommands (`emulator`, `repertoire`, `anti-repertoire`, `anti-emulator`, `select-move`, `trap-book`, `persona-preset`, `inspect-uci`) with `--json` line output for standalone CLI or DeepScout Tauri/FastAPI sidecar integration.
+   * `move_selector.py` wraps **any** UCI engine (tuned `SF_classical` HCE or Stockfish NNUE) with a pure-Python `MultiPV` + depth-6 `MultiPV=2` reply-fragility layer across 7 styles (`normal`, `tricky !?`, `brilliant !!`, `solid`, `endgame`, `youre_welcome`, `swindler`), including a 2-phase `gift` → `snap_back` latch, greedy gambit acceptance, anti-trade comeback scoring, and 1-ply stalemate-trap detection.
+   * `trap_book.py` compiles 21 curated gambit-acceptance & trap walk-in lines (QGA, Jobava & Classic London `Nc7+` rook forks, KGA Muzio, Fried Liver, Evans, Danish, Smith-Morra `Bxf7+`, Stafford, Englund, Traxler, etc.) plus a zero-engine DuckDB `READ_ONLY` / PGN comeback miner into Zobrist-sorted Polyglot `.bin` books.
    * `PolyglotWriter` deduplicates by Zobrist hash, encodes standard castling as king-captures-rook per Polyglot specification, and sorts entries within each bucket by descending weight.
 
 ## Workflow Diagrams (Per Feature)
@@ -142,8 +143,12 @@ python -m venv .venv
 # Mode 3: Anti-Player Repertoire (counter-repertoire targeting lowest win-rate tabiyas, optional tricky/brilliant style)
 .\.venv\Scripts\deepscout-mimic.exe anti-repertoire --source samples\games.sqlite --player "Kasparov" --output-bin out\anti_kasparov.bin --engine engines\sf_classical_mimic.exe --style tricky
 
-# Styled Move Selector (tricky !?, brilliant !!, solid fortress, or endgame sorcery on any UCI engine)
+# Styled Move Selector (tricky !?, brilliant !!, solid, endgame, youre_welcome, or swindler on any UCI engine)
 .\.venv\Scripts\deepscout-mimic.exe select-move --fen "r1bqk2r/pppp1ppp/2n2n2/2b1p3/2B1P3/5N2/PPPP1PPP/RNBQK2R w KQkq - 4 4" --engine engines\sf_classical_mimic.exe --style tricky --elo 1750
+
+# Turn-key Persona Presets ("You're Welcome Bot" & "Swindler Bot" profile JSON + Trap-Bait .bin book)
+.\.venv\Scripts\deepscout-mimic.exe persona-preset --persona youre_welcome --engine engines\sf_classical_mimic.exe --output-dir out\personas --elo 1800
+.\.venv\Scripts\deepscout-mimic.exe persona-preset --persona swindler --engine engines\sf_classical_mimic.exe --output-dir out\personas --elo 1850 --export-pgn
 
 # Mode 4: Anti-Player Emulator (invert EAS style vector into neutralizing profile JSON)
 .\.venv\Scripts\deepscout-mimic.exe anti-emulator --source samples\games.sqlite --player "Kasparov" --engine engines\sf_classical_mimic.exe --output-dir out\anti_kasparov --elo 2750

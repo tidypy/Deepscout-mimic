@@ -95,6 +95,9 @@ class CustomEngineProfile(BaseModel):
     supports_elo: bool = True
     options: Dict[str, Any] = Field(default_factory=dict)
     is_custom: bool = True
+    book_path: Optional[str] = None
+    move_style: Optional[str] = None
+    cat_and_mouse: bool = False
 
 
 class TuningResult(BaseModel):
@@ -659,6 +662,12 @@ def build_custom_engine_profile(
     threads: int = 1,
     hash_mb: int = 128,
     contempt: Optional[int] = None,
+    profile_id_override: Optional[str] = None,
+    display_name_override: Optional[str] = None,
+    icon_override: Optional[str] = None,
+    book_path: Optional[str] = None,
+    move_style: Optional[str] = None,
+    cat_and_mouse: bool = False,
 ) -> CustomEngineProfile:
     """
     Build a DeepScout UserData/custom_engines.json-compatible profile.
@@ -666,8 +675,13 @@ def build_custom_engine_profile(
     Applies native UCI_LimitStrength + UCI_Elo AFTER style tuning when target_elo is provided.
     """
     slug = re.sub(r"[^a-z0-9]+", "_", player_name.strip().lower()).strip("_") or "player"
-    prefix = "anti" if mode == "anti_emulator" else "mimic"
-    profile_id = f"{prefix}_{slug}"
+    if mode == "anti_emulator":
+        prefix = "anti"
+    elif mode == "persona":
+        prefix = "persona"
+    else:
+        prefix = "mimic"
+    profile_id = profile_id_override or f"{prefix}_{slug}"
 
     options: Dict[str, Any] = {"Threads": int(threads), "Hash": int(hash_mb)}
     for k, v in sorted(tuned_weights.items()):
@@ -686,15 +700,19 @@ def build_custom_engine_profile(
         elo_str = "2850"
 
     options = enforce_komodo_mutex(options)
-    label = "Anti-Player" if mode == "anti_emulator" else "Mimic"
+    label = "Anti-Player" if mode == "anti_emulator" else ("Persona" if mode == "persona" else "Mimic")
+    default_icon = "🛡️" if mode == "anti_emulator" else "🎭"
     return CustomEngineProfile(
         id=profile_id,
-        name=f"SF Classical ({player_name} {label})",
+        name=display_name_override or f"SF Classical ({player_name} {label})",
         path=str(Path(engine_path).resolve()),
         elo=elo_str,
         style=style_summary or f"{label} HCE sparring profile for {player_name}",
-        icon="🛡️" if mode == "anti_emulator" else "🎭",
+        icon=icon_override or default_icon,
         supports_elo=True,
         options=options,
         is_custom=True,
+        book_path=book_path,
+        move_style=move_style,
+        cat_and_mouse=cat_and_mouse,
     )

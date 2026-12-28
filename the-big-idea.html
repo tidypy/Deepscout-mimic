@@ -349,7 +349,26 @@
         </li>
       </ol>
       <div class="callout">
-        <strong>Two ways to use it:</strong> Plug any of these 4 styles into <strong>Mode 3 (Anti-Player Repertoire)</strong> to build a custom <code>.bin</code> + PGN book aimed at an opponent's weakest openings—or run it live in DeepScout Sparring to practice against traps, sound sacrifices, stone-wall defense, or endgame squeezes at your exact Elo.
+        <strong>Two ways to use it:</strong> Plug any of these styles into <strong>Mode 3 (Anti-Player Repertoire)</strong> to build a custom <code>.bin</code> + PGN book aimed at an opponent's weakest openings—or run it live in DeepScout Sparring to practice against traps, sound sacrifices, stone-wall defense, or endgame squeezes at your exact Elo.
+      </div>
+    </section>
+
+    <section class="card">
+      <h2><span class="dot" style="background: var(--rose);"></span>Feature 6: 2-Phase Persona Bots — "You're Welcome Bot" &amp; "Swindler Bot"</h2>
+      <p class="subtitle"><strong>What the user gets:</strong> Two two-stage training partners that gladly let you pull off your favorite opening gambits and traps first—and then flip a switch to make you prove you can hold onto the lead.</p>
+      <p>Normal strong bots refuse every gambit so you never get to practice your own traps, while weak bots blunder randomly all game so winning feels fake. These two personas use a <strong>Gift → Snap-Back Latch</strong>:</p>
+      <div class="grid-2" style="margin-top: 10px;">
+        <div class="mini-card">
+          <h3>🎁 "You're Welcome" Bot</h3>
+          <p><strong>Phase 1 (The Gift):</strong> Greedily accepts your gambits (Queen's Gambit Accepted, King's Gambit, Evans, Danish) and walks straight into famous tactical traps—like the London <code>Nb5 → Nxc7+</code> knight fork &amp; rook capture—up to a controlled <code>+1.3 to +3.5</code> edge (never instant checkmate).<br><strong>Phase 2 (Snap-Back):</strong> The latch clicks shut and it switches to tough, disciplined resistance at your chosen Elo so you have to convert the win cleanly.</p>
+        </div>
+        <div class="mini-card">
+          <h3>🎩 "Swindler" Bot</h3>
+          <p><strong>Phase 1 (Poisoned Bait):</strong> Hands you a messy advantage while keeping Queens on the board and open lines alive.<br><strong>Phase 2 (Houdini Comeback):</strong> Refuses Queen and piece trades when losing (<code>Weight_Trades = 25</code>), hunts practical traps where only <strong>1 narrow reply</strong> saves your lead, and even sets <strong>"Oh no, my Queen!" stalemate traps</strong> when down big. Optional <strong>Cat &amp; Mouse</strong> mode re-arms another trap if it climbs <code>+2.5</code> ahead!</p>
+        </div>
+      </div>
+      <div class="callout" style="margin-top: 12px;">
+        <strong>Built-in Trap-Bait Book + Comeback Miner:</strong> Ships with <strong>21 famous gambit &amp; trap walk-in lines</strong> (for both White and Black) and can scan any DeepScout <code>.sqlite</code> database to learn real opening lines where a player went down material early and still came back to win.
       </div>
     </section>
 
@@ -379,7 +398,8 @@
         <li><strong>Anti-Player Repertoire:</strong> Scan an opponent's history to uncover their lowest win-rate opening branches and generate an engine-checked counter-playbook.</li>
         <li><strong>Anti-Player Emulator:</strong> Instantly invert an opponent's 3-axis style profile—turning wild attackers against a stone-wall simplifier, or forcing peaceful grinders into sharp tactical fights.</li>
         <li><strong>3-Axis Style Fingerprint &amp; Confidence Meter:</strong> Separate <em>Sacrifice Appetite</em>, <em>Positional Pressure</em>, and <em>Equal-Game Trade Rate</em> at a glance, automatically damped when game counts are small.</li>
-        <li><strong>Any-Engine 4-Style Move Selector (<code>tricky</code>, <code>brilliant</code>, <code>solid</code>, <code>endgame</code>):</strong> Wrap <em>any</em> UCI engine (Classical HCE or NNUE) with a <code>MultiPV=4</code> + reply-fragility layer to inject narrow-defense traps (<code>!?</code>), sound sacrifices (<code>!!</code>), rock-solid fortresses (<code>solid</code>), or Queen-trading endgame squeezes (<code>endgame</code>) into live sparring and Mode 3 counter-repertoires.</li>
+        <li><strong>Any-Engine Move Selector (<code>tricky</code>, <code>brilliant</code>, <code>solid</code>, <code>endgame</code>):</strong> Wrap <em>any</em> UCI engine (Classical HCE or NNUE) with a <code>MultiPV=4</code> + reply-fragility layer to inject narrow-defense traps (<code>!?</code>), sound sacrifices (<code>!!</code>), rock-solid fortresses (<code>solid</code>), or Queen-trading endgame squeezes (<code>endgame</code>) into live sparring and Mode 3 counter-repertoires.</li>
+        <li><strong>2-Phase Persona Bots ("You're Welcome Bot" &amp; "Swindler Bot"):</strong> Practice executing your favorite gambits and <code>+2</code> opening traps (QGA, London <code>Nc7+</code> rook fork, Fried Liver, Stafford) before a one-way latch switches the engine into stubborn conversion defense or full anti-trade, stalemate-hunting Houdini swindle mode.</li>
       </ul>
     </section>
   </main>

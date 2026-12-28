@@ -1,4 +1,4 @@
-"""Standalone CLI & JSON-lines sidecar entrypoint for deepscout-mimic Modes 1-4."""
+"""Standalone CLI & JSON-lines sidecar entrypoint for deepscout-mimic Modes 1-4 & Persona Bots."""
 
 import argparse
 import json
@@ -11,9 +11,21 @@ from deepscout_mimic.modes import (
     run_mode2_player_repertoire,
     run_mode3_anti_repertoire,
     run_mode4_anti_emulator,
+    run_persona_bot_preset,
 )
 from deepscout_mimic.move_selector import select_move_for_fen
+from deepscout_mimic.trap_book import build_trap_bait_book
 from deepscout_mimic.uci_inspector import inspect_engine
+
+_ALL_STYLES = [
+    "normal",
+    "tricky",
+    "brilliant",
+    "solid",
+    "endgame",
+    "youre_welcome",
+    "swindler",
+]
 
 
 def _emit_json_line(payload: Dict[str, Any]) -> None:
@@ -24,7 +36,7 @@ def _emit_json_line(payload: Dict[str, Any]) -> None:
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="deepscout-mimic",
-        description="DeepScout Mimic: 4-mode HCE player emulator & repertoire builder.",
+        description="DeepScout Mimic: 4-mode HCE player emulator, repertoire builder, & persona sparring bots.",
     )
     sub = parser.add_subparsers(dest="command", required=True)
 
@@ -67,7 +79,7 @@ def build_parser() -> argparse.ArgumentParser:
     p3.add_argument("--engine", type=Path, default=None, help="Optional UCI engine to reinforce counter lines.")
     p3.add_argument("--depth", type=int, default=8)
     p3.add_argument("--reply-depth", type=int, default=6)
-    p3.add_argument("--style", choices=["normal", "tricky", "brilliant", "solid", "endgame"], default="normal")
+    p3.add_argument("--style", choices=_ALL_STYLES, default="normal")
     p3.add_argument("--elo", type=int, default=None, help="Optional target Elo scaling for tricky concession budget.")
     p3.add_argument("--min-tier", type=int, default=0)
     p3.add_argument("--max-games", type=int, default=None)
@@ -92,16 +104,54 @@ def build_parser() -> argparse.ArgumentParser:
     p5.add_argument("--engine", type=Path, required=True)
     p5.add_argument("--json", action="store_true")
 
-    # Utility: Styled Root Move Selector (Tricky !? / Brilliant !! / Solid / Endgame)
-    p6 = sub.add_parser("select-move", help="Select a normal, tricky (!?), brilliant (!!), solid, or endgame move for a FEN.")
+    # Utility: Styled Root Move Selector (7 styles including youre_welcome & swindler)
+    p6 = sub.add_parser(
+        "select-move",
+        help="Select a normal, tricky (!?), brilliant (!!), solid, endgame, youre_welcome, or swindler move.",
+    )
     p6.add_argument("--fen", type=str, required=True)
     p6.add_argument("--engine", type=Path, required=True)
-    p6.add_argument("--style", choices=["normal", "tricky", "brilliant", "solid", "endgame"], default="tricky")
+    p6.add_argument("--style", choices=_ALL_STYLES, default="tricky")
     p6.add_argument("--depth", type=int, default=10)
     p6.add_argument("--reply-depth", type=int, default=6)
     p6.add_argument("--multipv", type=int, default=4)
     p6.add_argument("--elo", type=int, default=None)
+    p6.add_argument("--gift-used", action="store_true", help="Indicate Phase 1 gift was already used (locks snap-back).")
+    p6.add_argument("--cat-and-mouse", action="store_true", help="Re-arm gift phase if bot climbs >= +2.5 ahead.")
+    p6.add_argument("--book", type=Path, default=None, help="Optional Trap-Bait Polyglot .bin book for Phase 1.")
     p6.add_argument("--json", action="store_true")
+
+    # Utility: Trap-Bait & Comeback Book Builder
+    p7 = sub.add_parser("trap-book", help="Build a Trap-Bait & Gambit-Acceptor Polyglot .bin book.")
+    p7.add_argument("--output-bin", type=Path, required=True)
+    p7.add_argument("--output-pgn", type=Path, default=None)
+    p7.add_argument("--persona", choices=["youre_welcome", "swindler", "both"], default="both")
+    p7.add_argument("--bot-color", choices=["white", "black", "both"], default="both")
+    p7.add_argument("--no-curated", action="store_true", help="Disable built-in curated gambit/trap seed lines.")
+    p7.add_argument("--source", type=Path, default=None, help="Optional .sqlite/.pgn to mine opening comeback lines.")
+    p7.add_argument("--player", type=str, default=None)
+    p7.add_argument("--min-tier", type=int, default=0)
+    p7.add_argument("--max-games", type=int, default=2000)
+    p7.add_argument("--json", action="store_true")
+
+    # Turn-key Persona Bot Preset (You're Welcome Bot / Swindler Bot)
+    p8 = sub.add_parser(
+        "persona-preset",
+        help="Export a complete 'You're Welcome Bot' or 'Swindler Bot' DeepScout profile + Trap-Bait .bin book.",
+    )
+    p8.add_argument("--persona", choices=["youre_welcome", "swindler"], required=True)
+    p8.add_argument("--engine", type=Path, required=True)
+    p8.add_argument("--output-dir", type=Path, required=True)
+    p8.add_argument("--bot-color", choices=["white", "black", "both"], default="both")
+    p8.add_argument("--elo", type=int, default=None)
+    p8.add_argument("--cat-and-mouse", action="store_true")
+    p8.add_argument("--no-curated", action="store_true")
+    p8.add_argument("--source", type=Path, default=None, help="Optional .sqlite/.pgn to mine comeback lines into book.")
+    p8.add_argument("--player", type=str, default=None)
+    p8.add_argument("--min-tier", type=int, default=0)
+    p8.add_argument("--max-games", type=int, default=2000)
+    p8.add_argument("--export-pgn", action="store_true")
+    p8.add_argument("--json", action="store_true")
 
     return parser
 
@@ -218,15 +268,63 @@ def main(argv: Optional[List[str]] = None) -> int:
             reply_depth=args.reply_depth,
             multipv=args.multipv,
             target_elo=args.elo,
+            gift_used=args.gift_used,
+            cat_and_mouse=args.cat_and_mouse,
+            book_path=args.book,
         )
         if args.json:
             _emit_json_line({"type": "result", "data": sel.model_dump(mode="json")})
         else:
             tag = f" {sel.selected_tag}" if sel.selected_tag else ""
             print(
-                f"[{sel.style}] {sel.selected_move_san}{tag} ({sel.selected_move_uci}) | "
-                f"concession={sel.eval_concession_cp}cp | reply_gap={sel.reply_gap_cp}cp | "
-                f"motifs={sel.motifs}"
+                f"[{sel.style}/{sel.phase}] {sel.selected_move_san}{tag} ({sel.selected_move_uci}) | "
+                f"gift_used_after={sel.gift_used_after} | concession={sel.eval_concession_cp}cp | "
+                f"reply_gap={sel.reply_gap_cp}cp | motifs={sel.motifs}"
+            )
+        return 0
+
+    if args.command == "trap-book":
+        tb = build_trap_bait_book(
+            output_bin=args.output_bin,
+            output_pgn=args.output_pgn,
+            persona=args.persona,
+            bot_color=args.bot_color,
+            include_curated=not args.no_curated,
+            source_path=args.source,
+            player_name=args.player,
+            min_tier=args.min_tier,
+            max_games=args.max_games,
+        )
+        if args.json:
+            _emit_json_line({"type": "result", "data": tb.model_dump(mode="json")})
+        else:
+            print(
+                f"[TrapBook:{tb.persona}] curated={tb.curated_lines_included} "
+                f"mined={tb.comeback_games_mined} entries={tb.book_entries_written} -> {tb.book_path}"
+            )
+        return 0
+
+    if args.command == "persona-preset":
+        preset = run_persona_bot_preset(
+            persona=args.persona,
+            engine_path=args.engine,
+            output_dir=args.output_dir,
+            bot_color=args.bot_color,
+            target_elo=args.elo,
+            cat_and_mouse=args.cat_and_mouse,
+            include_curated_book=not args.no_curated,
+            source_path=args.source,
+            player_name=args.player,
+            min_tier=args.min_tier,
+            max_games=args.max_games,
+            export_pgn=args.export_pgn,
+        )
+        if args.json:
+            _emit_json_line({"type": "result", "data": preset.model_dump(mode="json")})
+        else:
+            print(
+                f"[Persona:{preset.persona}] {preset.profile.name} | "
+                f"book_entries={preset.trap_book.book_entries_written} -> {preset.profile_path}"
             )
         return 0
 

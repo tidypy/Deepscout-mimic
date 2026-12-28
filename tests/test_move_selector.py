@@ -261,3 +261,272 @@ def test_solid_prefers_fortress_castle_and_endgame_prefers_queen_trade() -> None
     assert sel_eg.selected_move_uci == "d1d8"
     assert sel_eg.selected_tag == "endgame"
     assert "queen_trade" in sel_eg.motifs
+
+
+def test_curated_trap_book_accepts_qga_and_london_nc7_fork_and_mines_comebacks(tmp_path: Path) -> None:
+    """Trap-Bait book compiles all 21 curated traps + mined comebacks and plays QGA & London Nc7+ bait."""
+    import chess.polyglot
+    from deepscout_mimic.trap_book import CURATED_BAIT_LINES, build_trap_bait_book
+
+    comeback_pgn = tmp_path / "comebacks.pgn"
+    comeback_pgn.write_text(
+        '[Event "Comeback"]\n[White "Attacker"]\n[Black "Swindler"]\n[Result "0-1"]\n\n'
+        "1. e4 e5 2. Nf3 Nc6 3. Bc4 Nf6 4. Ng5 d5 5. exd5 b5 6. Bxb5 Qxd5 7. Nc3 Qxg2 0-1\n\n",
+        encoding="utf-8",
+    )
+
+    out_bin = tmp_path / "bait.bin"
+    out_pgn = tmp_path / "bait.pgn"
+    tb = build_trap_bait_book(
+        output_bin=out_bin,
+        output_pgn=out_pgn,
+        persona="both",
+        bot_color="both",
+        include_curated=True,
+        source_path=comeback_pgn,
+    )
+    assert tb.curated_lines_included == len(CURATED_BAIT_LINES)
+    assert tb.comeback_games_mined == 1
+    assert tb.book_entries_written > 40
+    assert out_bin.is_file() and out_pgn.is_file()
+
+    with chess.polyglot.open_reader(out_bin) as reader:
+        # 1. Queen's Gambit: 1. d4 d5 2. c4 -> bot gladly accepts 2...dxc4!
+        qga_board = chess.Board()
+        for san in ("d4", "d5", "c4"):
+            qga_board.push_san(san)
+        qga_moves = {e.move.uci() for e in reader.find_all(qga_board)}
+        assert "d5c4" in qga_moves
+
+        # 2. Jobava London fork trap: 1. d4 Nf6 2. Nc3 d5 3. Bf4 Bf5 4. Nb5 -> bot plays 4...e6 allowing 5. Nxc7+!
+        jobava_board = chess.Board()
+        for san in ("d4", "Nf6", "Nc3", "d5", "Bf4", "Bf5", "Nb5"):
+            jobava_board.push_san(san)
+        jobava_moves = {e.move.uci() for e in reader.find_all(jobava_board)}
+        assert "e7e6" in jobava_moves
+
+        # 3. Classic London Qxb2 -> Nb5 -> Nc7+ fork & Nxa8 rook capture
+        london_board = chess.Board()
+        for san in ("d4", "d5", "Bf4", "c5", "e3", "Nc6", "Nf3", "Qb6", "Nc3"):
+            london_board.push_san(san)
+        assert "b6b2" in {e.move.uci() for e in reader.find_all(london_board)}
+        london_board.push_san("Qxb2")
+        london_board.push_san("Nb5")
+        assert "c5c4" in {e.move.uci() for e in reader.find_all(london_board)}
+
+    # MoveSelector Phase 1 uses the Trap-Bait book without needing an engine query, then ignores book once gift_used=True
+    sel_book = select_styled_move(
+        _ScriptedAnalyzer({}),
+        jobava_board,
+        style="youre_welcome",
+        gift_used=False,
+        book_path=out_bin,
+    )
+    assert sel_book.from_book is True
+    assert sel_book.phase == "gift"
+    assert sel_book.selected_move_uci == "e7e6"
+    assert sel_book.selected_tag == "gift"
+
+
+def test_youre_welcome_two_phase_gambit_trap_latch_and_cat_and_mouse() -> None:
+    """You're Welcome Bot accepts gambits/traps in Phase 1, latches into Snap-Back in Phase 2, and supports Cat & Mouse."""
+    def _k(b: chess.Board) -> str:
+        return " ".join(b.fen().split(" ")[:4])
+
+    # A. Out-of-book Gambit Acceptance: 1. d4 d5 2. c4 -> prefers 2...dxc4 ('gambit_accept') over 2...e6
+    qga_board = chess.Board()
+    for san in ("d4", "d5", "c4"):
+        qga_board.push_san(san)
+    m_decline = chess.Move.from_uci("e7e6")
+    m_accept = chess.Move.from_uci("d5c4")
+    b_dec = qga_board.copy(); b_dec.push(m_decline)
+    b_acc = qga_board.copy(); b_acc.push(m_accept)
+
+    qga_script = {
+        _k(qga_board): [
+            AnalysisResult(move=m_decline, pv=[m_decline], score_cp=-10, score_mate=None, depth=8),
+            AnalysisResult(move=m_accept, pv=[m_accept], score_cp=-25, score_mate=None, depth=8),
+        ],
+        _k(b_dec): [
+            AnalysisResult(move=chess.Move.from_uci("b1c3"), pv=[chess.Move.from_uci("b1c3")], score_cp=10, score_mate=None, depth=6),
+            AnalysisResult(move=chess.Move.from_uci("g1f3"), pv=[chess.Move.from_uci("g1f3")], score_cp=8, score_mate=None, depth=6),
+        ],
+        _k(b_acc): [
+            AnalysisResult(move=chess.Move.from_uci("g1f3"), pv=[chess.Move.from_uci("g1f3")], score_cp=25, score_mate=None, depth=6),
+            AnalysisResult(move=chess.Move.from_uci("e2e4"), pv=[chess.Move.from_uci("e2e4")], score_cp=20, score_mate=None, depth=6),
+        ],
+    }
+    sel_qga = select_styled_move(_ScriptedAnalyzer(qga_script), qga_board, style="youre_welcome", gift_used=False)
+    assert sel_qga.selected_move_uci == "d5c4"
+    assert sel_qga.phase == "gift"
+    assert sel_qga.selected_tag == "gift"
+    assert "gambit_accept" in sel_qga.motifs
+    # Mild -25 cp pawn grab keeps latch open so multi-pawn gambits continue until >= +1.1 advantage is granted
+    assert sel_qga.gift_used_after is False
+
+    # B. Out-of-book Trap Allowance: Jobava London 4. Nb5 threatening 5. Nxc7+ fork
+    fork_board = chess.Board()
+    for san in ("d4", "Nf6", "Nc3", "d5", "Bf4", "Bf5", "Nb5"):
+        fork_board.push_san(san)
+    m_defend = chess.Move.from_uci("b8a6")     # Stops fork (-20 cp)
+    m_allow_fork = chess.Move.from_uci("e7e6") # Ignores fork (-215 cp -> +2.15 gift!)
+    m_hang_queen = chess.Move.from_uci("d8d6") # Terrible -620 cp Queen blunder (must be rejected by gift_floor_cp)
+    b_def = fork_board.copy(); b_def.push(m_defend)
+    b_all = fork_board.copy(); b_all.push(m_allow_fork)
+
+    fork_script = {
+        _k(fork_board): [
+            AnalysisResult(move=m_defend, pv=[m_defend], score_cp=-20, score_mate=None, depth=8),
+            AnalysisResult(move=m_allow_fork, pv=[m_allow_fork], score_cp=-215, score_mate=None, depth=8),
+            AnalysisResult(move=m_hang_queen, pv=[m_hang_queen], score_cp=-620, score_mate=None, depth=8),
+        ],
+        _k(b_def): [
+            AnalysisResult(move=chess.Move.from_uci("e2e3"), pv=[chess.Move.from_uci("e2e3")], score_cp=20, score_mate=None, depth=6),
+            AnalysisResult(move=chess.Move.from_uci("g1f3"), pv=[chess.Move.from_uci("g1f3")], score_cp=15, score_mate=None, depth=6),
+        ],
+        # After 4...e6, White gets to play 5. Nxc7+! (+215 cp vs +5 cp if missed -> 210 cp reply_gap)
+        _k(b_all): [
+            AnalysisResult(move=chess.Move.from_uci("b5c7"), pv=[chess.Move.from_uci("b5c7")], score_cp=215, score_mate=None, depth=6),
+            AnalysisResult(move=chess.Move.from_uci("e2e3"), pv=[chess.Move.from_uci("e2e3")], score_cp=5, score_mate=None, depth=6),
+        ],
+    }
+
+    # Phase 1 (gift_used=False): lets White execute the Nc7+ fork and closes the latch!
+    sel_gift = select_styled_move(_ScriptedAnalyzer(fork_script), fork_board, style="youre_welcome", gift_used=False)
+    assert sel_gift.selected_move_uci == "e7e6"
+    assert sel_gift.phase == "gift"
+    assert sel_gift.selected_tag == "gift"
+    assert "trap_allowed" in sel_gift.motifs
+    assert sel_gift.gift_used_after is True
+    assert all(c.move_uci != "d8d6" for c in sel_gift.candidates)
+
+    # Phase 2 (gift_used=True): latch is closed -> plays top defensive move Na6 instead of gifting again!
+    sel_snap = select_styled_move(_ScriptedAnalyzer(fork_script), fork_board, style="youre_welcome", gift_used=True)
+    assert sel_snap.phase == "snap_back"
+    assert sel_snap.selected_move_uci == "b8a6"
+    assert sel_snap.gift_used_after is True
+
+    # C. Cat & Mouse toggle: if bot climbs to +300 cp ahead even with gift_used=True, it re-arms 'gift' phase!
+    winning_script = dict(fork_script)
+    winning_script[_k(fork_board)] = [
+        AnalysisResult(move=m_defend, pv=[m_defend], score_cp=300, score_mate=None, depth=8),
+        AnalysisResult(move=m_allow_fork, pv=[m_allow_fork], score_cp=120, score_mate=None, depth=8),
+    ]
+    sel_cat = select_styled_move(
+        _ScriptedAnalyzer(winning_script),
+        fork_board,
+        style="youre_welcome",
+        gift_used=True,
+        cat_and_mouse=True,
+    )
+    assert sel_cat.phase == "gift"
+    assert sel_cat.selected_move_uci == "e7e6"
+
+
+def test_swindler_refuses_queen_trade_when_behind_and_finds_stalemate_trap() -> None:
+    """Swindler Bot refuses Queen trades when losing in Phase 2 and spots a 1-ply Rosen-style stalemate trap."""
+    def _k(b: chess.Board) -> str:
+        return " ".join(b.fen().split(" ")[:4])
+
+    # 1. Behind -230 cp: engine's #1 move trades Queens (d1d8, -230 cp), #2 keeps Queens & sets trap (d1e2, -270 cp)
+    eg_fen = "r2qk2r/ppp2ppp/2n2n2/8/8/2N2N2/PPP2PPP/R2QK2R w KQkq - 0 12"
+    board = chess.Board(eg_fen)
+    m_qtrade = chess.Move.from_uci("d1d8")
+    m_keep_q = chess.Move.from_uci("d1e2")
+    b_qt = board.copy(); b_qt.push(m_qtrade)
+    b_kq = board.copy(); b_kq.push(m_keep_q)
+
+    behind_script = {
+        _k(board): [
+            AnalysisResult(move=m_qtrade, pv=[m_qtrade], score_cp=-230, score_mate=None, depth=10),
+            AnalysisResult(move=m_keep_q, pv=[m_keep_q], score_cp=-270, score_mate=None, depth=10),
+        ],
+        _k(b_qt): [
+            AnalysisResult(move=chess.Move.from_uci("a8d8"), pv=[chess.Move.from_uci("a8d8")], score_cp=230, score_mate=None, depth=6),
+            AnalysisResult(move=chess.Move.from_uci("e8d8"), pv=[chess.Move.from_uci("e8d8")], score_cp=220, score_mate=None, depth=6),
+        ],
+        # Keeping Queens creates a 260 cp narrow-defense trap
+        _k(b_kq): [
+            AnalysisResult(move=chess.Move.from_uci("d8e7"), pv=[chess.Move.from_uci("d8e7")], score_cp=270, score_mate=None, depth=6),
+            AnalysisResult(move=chess.Move.from_uci("e8g8"), pv=[chess.Move.from_uci("e8g8")], score_cp=10, score_mate=None, depth=6),
+        ],
+    }
+
+    # Because best_cp (-230) <= -130, Swindler automatically enters 'snap_back' even with gift_used=False!
+    sel_swindle = select_styled_move(_ScriptedAnalyzer(behind_script), board, style="swindler", gift_used=False)
+    assert sel_swindle.phase == "snap_back"
+    assert sel_swindle.gift_used_after is True
+    assert sel_swindle.selected_move_uci == "d1e2"
+    assert sel_swindle.selected_tag == "swindle"
+
+    # 2. Desperation Stalemate Trap ("Oh no, my Queen!"): 1. Qb3! where 1...Qxb3?? is instant stalemate!
+    stale_fen = "8/8/8/8/3b4/q4k1p/2Q4P/7K w - - 0 40"
+    stale_board = chess.Board(stale_fen)
+    m_passive = chess.Move.from_uci("c2d1")
+    m_stale_sac = chess.Move.from_uci("c2b3")
+    b_pass = stale_board.copy(); b_pass.push(m_passive)
+    b_st = stale_board.copy(); b_st.push(m_stale_sac)
+
+    # Sanity-check our chess geometry: Qxb3 truly is stalemate!
+    verify_b = b_st.copy()
+    verify_b.push(chess.Move.from_uci("a3b3"))
+    assert verify_b.is_stalemate() is True
+
+    stale_script = {
+        _k(stale_board): [
+            AnalysisResult(move=m_passive, pv=[m_passive], score_cp=-520, score_mate=None, depth=10),
+            AnalysisResult(move=m_stale_sac, pv=[m_stale_sac], score_cp=-570, score_mate=None, depth=10),
+        ],
+        _k(b_pass): [
+            AnalysisResult(move=chess.Move.from_uci("f3e3"), pv=[chess.Move.from_uci("f3e3")], score_cp=520, score_mate=None, depth=6),
+            AnalysisResult(move=chess.Move.from_uci("d4e3"), pv=[chess.Move.from_uci("d4e3")], score_cp=500, score_mate=None, depth=6),
+        ],
+        _k(b_st): [
+            AnalysisResult(move=chess.Move.from_uci("a3a1"), pv=[chess.Move.from_uci("a3a1")], score_cp=570, score_mate=None, depth=6),
+            AnalysisResult(move=chess.Move.from_uci("a3b3"), pv=[chess.Move.from_uci("a3b3")], score_cp=0, score_mate=None, depth=6),
+        ],
+    }
+
+    sel_stale = select_styled_move(_ScriptedAnalyzer(stale_script), stale_board, style="swindler")
+    assert sel_stale.selected_move_uci == "c2b3"
+    assert sel_stale.selected_tag == "swindle"
+    assert "stalemate_trap" in sel_stale.motifs
+
+
+def test_persona_preset_cli_exports_youre_welcome_and_swindler_profiles(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """CLI persona-preset exports valid DeepScout profile JSON + Trap-Bait .bin book for both personas."""
+    from deepscout_mimic.cli import main as cli_main
+    from deepscout_mimic.tuner import CustomEngineProfile
+
+    fake_engine = MIMIC_EXE if MIMIC_EXE.is_file() else (tmp_path / "dummy_sf.exe")
+    if not fake_engine.is_file():
+        fake_engine.write_bytes(b"MZ")
+
+    for persona, expected_trades, expected_contempt in (
+        ("youre_welcome", 95, 10),
+        ("swindler", 25, 50),
+    ):
+        rc = cli_main([
+            "persona-preset",
+            "--persona", persona,
+            "--engine", str(fake_engine),
+            "--output-dir", str(tmp_path / persona),
+            "--elo", "1850",
+            "--export-pgn",
+            "--json",
+        ])
+        assert rc == 0
+        payload = json.loads(capsys.readouterr().out.strip().splitlines()[-1])
+        assert payload["type"] == "result"
+        prof_path = Path(payload["data"]["profile_path"])
+        assert prof_path.is_file()
+        prof = CustomEngineProfile.model_validate_json(prof_path.read_text(encoding="utf-8"))
+        assert prof.id == f"persona_{persona}"
+        assert prof.move_style == persona
+        assert prof.book_path is not None and Path(prof.book_path).is_file()
+        assert prof.options["Weight_Trades"] == expected_trades
+        assert prof.options["Contempt"] == expected_contempt
+        assert prof.options["UCI_LimitStrength"] is True
+        assert prof.options["UCI_Elo"] == 1850

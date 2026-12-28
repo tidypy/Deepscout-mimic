@@ -1,12 +1,12 @@
 # STATE.md — `deepscout-mimic`
 
-* **Phase:** 7 — Complete (Any-Engine 4-Style `MoveSelector`: `tricky !?`, `brilliant !!`, `solid`, `endgame`)
+* **Phase:** 8 — Complete (`youre_welcome` & `swindler` 2-Phase Persona Bots + 7-Style `MoveSelector`)
 * **Branch:** `main`
-* **Goal:** Pure-Python `MoveSelector` (`MultiPV=4` + depth-6 `MultiPV=2` reply-fragility + tactical/fortress/endgame motifs) wired across `normal`, `tricky`, `brilliant`, `solid` (uber-defensive fortress), and `endgame` (endgame sorcery) in Mode 3, CLI `select-move`, and DeepScout `POST /api/v1/mimic/select-move`.
+* **Goal:** 2-phase (`gift` -> `snap_back`) `youre_welcome` & `swindler` move selection, 21-line curated + DuckDB-mined Trap-Bait Polyglot `.bin` builder, DeepScout persona presets, CLI/API routes, tests, and docs.
 * **Plan:**
-  - [x] 1. Milestones 1–4 & Phase 6 complete (patched `SF_classical`, 3-axis EAS + confidence, raw-cp holdout A/B verified).
-  - [x] 2. Implemented `src/deepscout_mimic/move_selector.py` covering `normal`, `tricky !?`, `brilliant !!`, `solid` (fortress/castling/low-volatility), and `endgame` (Queen trade/passed-pawn/active-king sorcery).
-  - [x] 3. Wired all 5 styles into Mode 3 (`modes.py`), CLI (`cli.py`), DeepScout FastAPI (`POST /api/v1/mimic/select-move`), and updated `the-big-idea.html`, `workflows.html`, `README.md`, and `TODO.md`.
-  - [x] 4. Verified `21/21` pytest checks passing (`3.97s`).
+  - [x] 1. Extended `src/deepscout_mimic/move_selector.py` with `youre_welcome` & `swindler` 2-phase latch (`gift`, `snap_back`, `cat_and_mouse`, `book_path`, gambit-accept, anti-trade, stalemate trap).
+  - [x] 2. Created `src/deepscout_mimic/trap_book.py` (21 curated gambit/trap seed lines + DuckDB/PGN comeback miner -> `.bin`).
+  - [x] 3. Wired persona preset generator (`modes.py`, `tuner.py`), CLI (`cli.py`), DeepScout FastAPI (`POST /api/v1/mimic/persona-preset`, 9 routes total), and `tests/test_move_selector.py`.
+  - [x] 4. Updated `the-big-idea.html`, `workflows.html`, `README.md`, `TODO.md` and verified `25/25` pytest checks passing.
   - [ ] 5. Backlog in `TODO.md`: procure real-player PGN/SQLite (e.g., Hikaru/GothamChess) for blind holdout test.
-* **Build:** `.venv\Scripts\python.exe -m pytest -v` | Status: `VERIFIED` (21 passed in 3.97s)
+* **Build:** `.venv\Scripts\python.exe -m pytest -v` | Status: `VERIFIED` (25 passed)

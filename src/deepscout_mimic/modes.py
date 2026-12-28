@@ -2,7 +2,7 @@
 
 import json
 from pathlib import Path
-from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
+from typing import Any, Callable, Dict, List, Literal, Optional, Sequence, Tuple
 
 import chess
 import chess.pgn
@@ -24,6 +24,7 @@ from deepscout_mimic.engine_manager import EngineManager
 from deepscout_mimic.move_selector import SelectionStyle, select_styled_move
 from deepscout_mimic.pgn_writer import PGNWriter
 from deepscout_mimic.polyglot_writer import PolyglotWriter
+from deepscout_mimic.trap_book import BotColorFilter, TrapBookOutput, build_trap_bait_book
 from deepscout_mimic.tuner import (
     CustomEngineProfile,
     TunerConfig,
@@ -68,6 +69,16 @@ class AntiEmulatorOutput(BaseModel):
     inverted_weights: Dict[str, int]
     profile: CustomEngineProfile
     profile_path: Optional[str] = None
+
+
+class PersonaPresetOutput(BaseModel):
+    """Turn-key You're Welcome / Swindler sparring bot preset (DeepScout profile JSON + Trap-Bait .bin)."""
+
+    mode: str = "persona_preset"
+    persona: Literal["youre_welcome", "swindler"]
+    trap_book: TrapBookOutput
+    profile: CustomEngineProfile
+    profile_path: str
 
 
 def run_mode1_player_emulator(
@@ -394,7 +405,11 @@ def run_mode3_anti_repertoire(
                 )
                 eng_move = chess.Move.from_uci(sel.selected_move_uci)
                 if eng_move in board.legal_moves:
-                    boost = 1.25 if sel.selected_tag in ("!?", "!!", "solid", "endgame") else 0.5
+                    boost = (
+                        1.25
+                        if sel.selected_tag in ("!?", "!!", "solid", "endgame", "gift", "swindle")
+                        else 0.5
+                    )
                     writer.add_entry(board, eng_move, weight=max(50, int(anti_weight * boost)))
                     tag_str = f" {sel.selected_tag}" if sel.selected_tag else ""
                     gap_str = f" reply_gap={sel.reply_gap_cp}cp" if sel.reply_gap_cp > 0 else ""
@@ -493,6 +508,122 @@ def run_mode4_anti_emulator(
         player_name=player_name,
         eas_vector=eas,
         inverted_weights=inverted_all,
+        profile=profile,
+        profile_path=str(profile_path),
+    )
+
+
+_YOURE_WELCOME_WEIGHTS: Dict[str, int] = {
+    "Weight_Pawns": 100,
+    "Weight_Mobility": 105,
+    "Weight_Space": 100,
+    "Weight_Threats": 105,
+    "Weight_Passed": 105,
+    "Weight_Initiative": 105,
+    "Weight_KingAttack": 105,
+    "Weight_KingDefense": 105,
+    "Weight_Knights": 100,
+    "Weight_Bishops": 100,
+    "Weight_Trades": 95,
+}
+
+_SWINDLER_WEIGHTS: Dict[str, int] = {
+    "Weight_Pawns": 90,
+    "Weight_Mobility": 135,
+    "Weight_Space": 115,
+    "Weight_Threats": 160,
+    "Weight_Passed": 130,
+    "Weight_Initiative": 170,
+    "Weight_KingAttack": 170,
+    "Weight_KingDefense": 85,
+    "Weight_Knights": 115,
+    "Weight_Bishops": 125,
+    "Weight_Trades": 25,
+}
+
+
+def run_persona_bot_preset(
+    persona: Literal["youre_welcome", "swindler"],
+    engine_path: Path,
+    output_dir: Path,
+    bot_color: BotColorFilter = "both",
+    target_elo: Optional[int] = None,
+    cat_and_mouse: bool = False,
+    include_curated_book: bool = True,
+    source_path: Optional[Path] = None,
+    player_name: Optional[str] = None,
+    min_tier: int = 0,
+    max_games: int = 2000,
+    export_pgn: bool = False,
+) -> PersonaPresetOutput:
+    """
+    Build a ready-to-play 'You're Welcome Bot' or 'Swindler Bot' preset for DeepScout:
+    1. Compiles a Trap-Bait & Gambit-Acceptor Polyglot .bin book (curated traps + optional DB comebacks).
+    2. Exports a DeepScout custom_engines.json profile pairing SF_classical HCE weights, book_path, and move_style.
+    """
+    out_dir = Path(output_dir)
+    out_dir.mkdir(parents=True, exist_ok=True)
+
+    book_bin = out_dir / f"{persona}_bait.bin"
+    book_pgn = (out_dir / f"{persona}_bait.pgn") if export_pgn else None
+    trap_book = build_trap_bait_book(
+        output_bin=book_bin,
+        output_pgn=book_pgn,
+        persona=persona,
+        bot_color=bot_color,
+        include_curated=include_curated_book,
+        source_path=source_path,
+        player_name=player_name,
+        min_tier=min_tier,
+        max_games=max_games,
+    )
+
+    if persona == "youre_welcome":
+        weights = dict(_YOURE_WELCOME_WEIGHTS)
+        contempt = 10
+        display_name = "SF Classical (You're Welcome Bot)"
+        icon = "🎁"
+        desc = (
+            "Accepts gambits & walks into your opening traps (+1.3 to +3.5), "
+            "then latches into tough resistance so you must earn the win"
+        )
+    else:
+        weights = dict(_SWINDLER_WEIGHTS)
+        contempt = 50
+        display_name = "SF Classical (Swindler Bot)"
+        icon = "🎩"
+        desc = (
+            "Grants poisoned, queens-on advantages, then refuses trades (Weight_Trades=25) "
+            "and hunts narrow-defense traps & stalemate swindles"
+        )
+    if cat_and_mouse:
+        desc += " [Cat & Mouse re-arm enabled]"
+
+    profile = build_custom_engine_profile(
+        player_name=persona,
+        engine_path=engine_path,
+        tuned_weights=weights,
+        target_elo=target_elo,
+        mode="persona",
+        style_summary=desc,
+        contempt=contempt,
+        profile_id_override=f"persona_{persona}",
+        display_name_override=display_name,
+        icon_override=icon,
+        book_path=str(book_bin.resolve()),
+        move_style=persona,
+        cat_and_mouse=cat_and_mouse,
+    )
+
+    profile_path = out_dir / f"{profile.id}_profile.json"
+    profile_path.write_text(
+        json.dumps(profile.model_dump(), indent=2, ensure_ascii=False),
+        encoding="utf-8",
+    )
+
+    return PersonaPresetOutput(
+        persona=persona,
+        trap_book=trap_book,
         profile=profile,
         profile_path=str(profile_path),
     )

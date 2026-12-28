@@ -668,13 +668,60 @@
         ]
       },
       {
+        id: "personas",
+        label: "Personas: You're Welcome & Swindler",
+        color: "#f778ba",
+        summary: "2-phase ('gift' → 'snap_back') sparring bots combining a 21-line curated + DuckDB-mined Trap-Bait Polyglot book with controlled MultiPV concessions, anti-trade swindle heuristics, and stalemate-trap detection.",
+        showBench: false,
+        cli: `.\\.venv\\Scripts\\deepscout-mimic.exe persona-preset --persona swindler --engine engines\\sf_classical_mimic.exe --output-dir out\\personas --elo 1850 --export-pgn`,
+        api: `POST /api/v1/mimic/persona-preset\n{\n  "persona": "swindler",\n  "engine_path": "C:/.../sf_classical_mimic.exe",\n  "target_elo": 1850,\n  "cat_and_mouse": false\n}`,
+        steps: [
+          {
+            title: "Trap-Bait & Comeback Polyglot Book (.bin)",
+            sub: "21 curated gambit/trap walk-in lines + optional DuckDB READ_ONLY comeback miner",
+            module: "trap_book.py :: build_trap_bait_book()",
+            badge: "Phase 1 Book",
+            desc: "Compiles famous gambit acceptances and opening traps (QGA, Jobava & Classic London Nc7+ rook forks, KGA Muzio, Fried Liver, Evans, Danish, Smith-Morra Bxf7+, Stafford, Englund, Traxler) plus optional DB-mined lines where a player fell behind early and still won/drew.",
+            io: "CURATED_BAIT_LINES + optional .sqlite/.pgn → <persona>_bait.bin",
+            checks: ["All 21 SAN lines verified", "Zero-engine DuckDB READ_ONLY mining", "Covers White & Black bot turns"]
+          },
+          {
+            title: "Phase 1 ('gift'): Gambit-Accept & Controlled Concession",
+            sub: "Widens MultiPV>=6 to accept offered gambits or allow +1.3..+3.5 tactical traps",
+            module: "move_selector.py :: select_styled_move(phase='gift')",
+            badge: "-110..-360 cp",
+            desc: "Out of book while gift_used=False, rewards 'gambit_accept' captures and natural developing moves in the [-360, -110 cp] gift band that let the human execute their fork/trap (strictly rejecting forced mates and < -380 cp Queen blunders). Swindler additionally penalizes Queen/piece trades so the gift stays poisoned.",
+            io: "FEN + MultiPV>=6 → Tagged 'gift' MoveSelectionResult",
+            checks: ["Forced-mate floor enforced", "Queen-hang floor (-380 cp) enforced", "Multi-pawn gambits stay open until <= -120 cp"]
+          },
+          {
+            title: "One-Way Gift Latch (+ Optional Cat & Mouse Re-Arm)",
+            sub: "Locks gift_used_after=True once advantage is granted or eval <= -130 cp",
+            module: "move_selector.py :: _resolve_persona_phase()",
+            badge: "State Machine",
+            desc: "Prevents the bot from acting like a 400 Elo blunderer: once the human reaches +1.2/+1.3 (either via book trap climax or out-of-book gift), gift_used_after locks True and transitions permanently to 'snap_back' (unless cat_and_mouse=True and the bot climbs >= +250 cp ahead).",
+            io: "(best_cp, gift_used, cat_and_mouse) → 'gift' | 'snap_back'",
+            checks: ["Stateless <= -130 cp auto-latch", "Stateful gift_used_after handoff", "Optional Cat & Mouse toggle"]
+          },
+          {
+            title: "Phase 2 ('snap_back'): Tough Conversion vs. Houdini Swindle",
+            sub: "You're Welcome plays clean top resistance; Swindler refuses trades & hunts stalemate traps",
+            module: "move_selector.py + modes.py :: run_persona_bot_preset()",
+            badge: "Houdini Mode",
+            desc: "You're Welcome locks concession <= 20 cp so the human must convert cleanly. Swindler applies Weight_Trades=25 + Contempt=50, penalizes queen_trade (-150) and piece_trade (-70) when behind, boosts opponent reply_gap_cp (0.75x), and scans 1-ply opponent captures for 'Oh no, my Queen!' stalemate_trap rescues.",
+            io: "Snap-back MultiPV + reply_depth=6 → Tough defense or 'swindle' trap move",
+            checks: ["Relative concession works even at <= -400 cp", "Refuses Queen trades when behind", "1-ply stalemate_trap verified"]
+          }
+        ]
+      },
+      {
         id: "phase2",
         label: "Phase 2: DeepScout Integration",
         color: "#39c5cf",
         summary: "Zero-mingling architecture connecting standalone deepscout-mimic into DeepScout Chess's Tauri v2 + FastAPI sidecar via live editable install.",
         showBench: false,
         cli: `# Inside DeepScout's .venv (one-time live editable link):\n& "C:\\Users\\Dev\\Documents\\APPS\\lucaschessR6-main - TAURI\\.venv\\Scripts\\python.exe" -m pip install -e C:\\Users\\Dev\\Documents\\APPS\\Deepscout-mimic`,
-        api: `Mounted Routes on DeepScout core/api/main.py (8 Routes):\n  GET  /api/v1/mimic/health\n  POST /api/v1/mimic/inspect-uci\n  POST /api/v1/mimic/profile-eas\n  POST /api/v1/mimic/select-move\n  POST /api/v1/mimic/mode1/emulator\n  POST /api/v1/mimic/mode2/repertoire\n  POST /api/v1/mimic/mode3/anti-repertoire\n  POST /api/v1/mimic/mode4/anti-emulator`,
+        api: `Mounted Routes on DeepScout core/api/main.py (9 Routes):\n  GET  /api/v1/mimic/health\n  POST /api/v1/mimic/inspect-uci\n  POST /api/v1/mimic/profile-eas\n  POST /api/v1/mimic/select-move\n  POST /api/v1/mimic/persona-preset\n  POST /api/v1/mimic/mode1/emulator\n  POST /api/v1/mimic/mode2/repertoire\n  POST /api/v1/mimic/mode3/anti-repertoire\n  POST /api/v1/mimic/mode4/anti-emulator`,
         steps: [
           {
             title: "DeepScout Tauri / React Frontend",
@@ -689,10 +736,10 @@
             title: "DeepScout FastAPI Router",
             sub: "Non-blocking threadpool bridge in core/features/mimic/router.py",
             module: "core/features/mimic/router.py → core/api/main.py",
-            badge: "8 OpenAPI Routes",
-            desc: "Mounts APIRouter(prefix='/api/v1/mimic') on DeepScout's FastAPI app (including POST /select-move for Tricky !? / Brilliant !! sparring) and offloads all DuckDB and UCI engine calls via FastAPI's run_in_threadpool() so the event loop never stalls.",
+            badge: "9 OpenAPI Routes",
+            desc: "Mounts APIRouter(prefix='/api/v1/mimic') on DeepScout's FastAPI app (including POST /select-move across all 7 styles and POST /persona-preset for You're Welcome & Swindler bots) and offloads all DuckDB and UCI engine calls via FastAPI's run_in_threadpool().",
             io: "HTTP request → run_in_threadpool(deepscout_mimic.*)",
-            checks: ["All 8 routes verified in app.openapi()", "Zero FastAPI imports inside deepscout_mimic"]
+            checks: ["All 9 routes verified in app.openapi()", "Zero FastAPI imports inside deepscout_mimic"]
           },
           {
             title: "Editable Package Import (Zero ../ Hacks)",
