@@ -294,6 +294,46 @@ def _lookup_bait_book_move(board: chess.Board, book_path: Optional[Path]) -> Opt
     return best_entry.move, int(best_entry.weight)
 
 
+def _build_book_gift_result(
+    board: chess.Board,
+    style: SelectionStyle,
+    b_move: chess.Move,
+    b_weight: int,
+) -> MoveSelectionResult:
+    """Construct a Phase 1 ('gift') MoveSelectionResult from a Polyglot Trap-Bait book hit."""
+    san = board.san(b_move)
+    motifs, tactical_bonus, is_sac = _detect_motifs_and_sacrifice(board, b_move, [b_move], None)
+    if "book_trap_bait" not in motifs:
+        motifs = ["book_trap_bait"] + motifs
+    cand = MoveCandidate(
+        move_uci=b_move.uci(),
+        move_san=san,
+        score_cp=None,
+        score_mate=None,
+        clamped_cp=0,
+        eval_concession_cp=0,
+        reply_gap_cp=0,
+        is_sacrifice=is_sac,
+        motifs=motifs,
+        tactical_bonus=round(tactical_bonus, 2),
+        composite_score=float(b_weight),
+        tag="gift",
+    )
+    return MoveSelectionResult(
+        style=style,
+        phase="gift",
+        gift_used_after=False,
+        from_book=True,
+        fen=board.fen(),
+        selected_move_uci=cand.move_uci,
+        selected_move_san=cand.move_san,
+        selected_tag="gift",
+        is_sacrifice=is_sac,
+        motifs=motifs,
+        candidates=[cand],
+    )
+
+
 def _resolve_persona_phase(
     style: SelectionStyle,
     best_cp: int,
@@ -350,37 +390,7 @@ def select_styled_move(
         book_hit = _lookup_bait_book_move(board, book_path)
         if book_hit is not None:
             b_move, b_weight = book_hit
-            san = board.san(b_move)
-            motifs, tactical_bonus, is_sac = _detect_motifs_and_sacrifice(board, b_move, [b_move], None)
-            if "book_trap_bait" not in motifs:
-                motifs = ["book_trap_bait"] + motifs
-            cand = MoveCandidate(
-                move_uci=b_move.uci(),
-                move_san=san,
-                score_cp=None,
-                score_mate=None,
-                clamped_cp=0,
-                eval_concession_cp=0,
-                reply_gap_cp=0,
-                is_sacrifice=is_sac,
-                motifs=motifs,
-                tactical_bonus=round(tactical_bonus, 2),
-                composite_score=float(b_weight),
-                tag="gift",
-            )
-            return MoveSelectionResult(
-                style=style,
-                phase="gift",
-                gift_used_after=False,
-                from_book=True,
-                fen=board.fen(),
-                selected_move_uci=cand.move_uci,
-                selected_move_san=cand.move_san,
-                selected_tag="gift",
-                is_sacrifice=is_sac,
-                motifs=motifs,
-                candidates=[cand],
-            )
+            return _build_book_gift_result(board, style, b_move, b_weight)
 
     if style == "normal":
         effective_multipv = 1
@@ -576,13 +586,16 @@ def select_styled_move(
                 has_gambit_accept = "gambit_accept" in motifs
                 composite = 0.0
                 if has_gambit_accept:
-                    composite += 260.0
+                    # Damp gambit-accept bonus by concession so a -370 cp piece hang never beats a clean gift
+                    composite += max(40.0, 260.0 - 0.65 * concession)
+                    if is_sac and cand_cp <= -260:
+                        composite -= 120.0
                 if in_gift_band:
                     # Peak around -210 cp (~+2.1 advantage handed to human)
                     composite += 200.0 - 0.50 * abs(cand_cp - (-210))
                     # Strongly prefer natural developing moves that let the human execute THEIR trap/fork
                     # rather than randomly hanging our own piece on an attacked square
-                    if not is_sac or has_gambit_accept:
+                    if not is_sac or (has_gambit_accept and cand_cp > -260):
                         composite += 70.0
                     else:
                         composite -= 60.0
@@ -612,10 +625,12 @@ def select_styled_move(
                 has_gambit_accept = "gambit_accept" in motifs
                 composite = 0.0
                 if has_gambit_accept:
-                    composite += 230.0
+                    composite += max(35.0, 230.0 - 0.65 * concession)
+                    if is_sac and cand_cp <= -260:
+                        composite -= 120.0
                 if in_gift_band:
                     composite += 195.0 - 0.50 * abs(cand_cp - (-200))
-                    if not is_sac or has_gambit_accept:
+                    if not is_sac or (has_gambit_accept and cand_cp > -260):
                         composite += 45.0
                     if "trap_allowed" not in motifs:
                         motifs.append("trap_allowed")
@@ -719,34 +734,12 @@ def select_move_for_fen(
     """Convenience one-shot wrapper spawning EngineManager, selecting a styled move, and closing cleanly."""
     board = chess.Board(fen)
 
-    # Fast path: if a Trap-Bait Polyglot book hits in Phase 1, no engine process needs to spawn!
+    # Fast path: single Polyglot book lookup in Phase 1 avoids spawning an engine process
     if style in ("youre_welcome", "swindler") and not gift_used and book_path is not None:
         book_hit = _lookup_bait_book_move(board, book_path)
         if book_hit is not None:
-
-            class _NoOpAnalyzer:
-                def analyze(
-                    self,
-                    board: chess.Board,
-                    depth_limit: int = 0,
-                    time_limit: float = 0.0,
-                    multipv: int = 1,
-                    root_moves: Optional[List[chess.Move]] = None,
-                ) -> List[AnalysisResult]:
-                    return []
-
-            return select_styled_move(
-                analyzer=_NoOpAnalyzer(),
-                board=board,
-                style=style,
-                depth=depth,
-                reply_depth=reply_depth,
-                multipv=multipv,
-                gift_used=gift_used,
-                cat_and_mouse=cat_and_mouse,
-                book_path=book_path,
-                target_elo=target_elo,
-            )
+            b_move, b_weight = book_hit
+            return _build_book_gift_result(board, style, b_move, b_weight)
 
     opts: Dict[str, Any] = {"Threads": 1, "Hash": 32}
     if uci_options:

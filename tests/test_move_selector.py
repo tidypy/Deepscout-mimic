@@ -264,14 +264,27 @@ def test_solid_prefers_fortress_castle_and_endgame_prefers_queen_trade() -> None
 
 
 def test_curated_trap_book_accepts_qga_and_london_nc7_fork_and_mines_comebacks(tmp_path: Path) -> None:
-    """Trap-Bait book compiles all 21 curated traps + mined comebacks and plays QGA & London Nc7+ bait."""
+    """Trap-Bait book validates all 21 curated traps + mines >=2-unit Swindler comebacks without 1-pawn noise."""
     import chess.polyglot
-    from deepscout_mimic.trap_book import CURATED_BAIT_LINES, build_trap_bait_book
+    from deepscout_mimic.trap_book import (
+        CURATED_BAIT_LINES,
+        build_trap_bait_book,
+        validate_curated_bait_lines,
+    )
 
+    # Explicit end-to-end strict SAN validation across every single curated bait line
+    parsed_map = validate_curated_bait_lines()
+    assert len(parsed_map) == len(CURATED_BAIT_LINES) == 21
+    assert all(len(seq) >= 10 for seq in parsed_map.values())
+
+    # Game 1: Black drops >= 2 material units for >= 2 plies and still wins (true Swindler comeback -> MINED)
+    # Game 2: Black is only down 1 pawn briefly and wins (ordinary 1-pawn game -> IGNORED by swindler comeback miner)
     comeback_pgn = tmp_path / "comebacks.pgn"
     comeback_pgn.write_text(
-        '[Event "Comeback"]\n[White "Attacker"]\n[Black "Swindler"]\n[Result "0-1"]\n\n'
-        "1. e4 e5 2. Nf3 Nc6 3. Bc4 Nf6 4. Ng5 d5 5. exd5 b5 6. Bxb5 Qxd5 7. Nc3 Qxg2 0-1\n\n",
+        '[Event "TrueComeback"]\n[White "Attacker"]\n[Black "Swindler"]\n[Result "0-1"]\n\n'
+        "1. e4 e5 2. Nf3 Nc6 3. Bc4 Nf6 4. Ng5 d5 5. exd5 b5 6. Bxb5 Bd7 7. dxc6 Bxc6 0-1\n\n"
+        '[Event "OnePawnOnly"]\n[White "Attacker"]\n[Black "Swindler"]\n[Result "0-1"]\n\n'
+        "1. d4 d5 2. c4 e6 3. cxd5 Nf6 4. Nc3 Nxd5 0-1\n\n",
         encoding="utf-8",
     )
 
@@ -280,7 +293,7 @@ def test_curated_trap_book_accepts_qga_and_london_nc7_fork_and_mines_comebacks(t
     tb = build_trap_bait_book(
         output_bin=out_bin,
         output_pgn=out_pgn,
-        persona="both",
+        persona="swindler",
         bot_color="both",
         include_curated=True,
         source_path=comeback_pgn,
@@ -369,7 +382,7 @@ def test_youre_welcome_two_phase_gambit_trap_latch_and_cat_and_mouse() -> None:
     for san in ("d4", "Nf6", "Nc3", "d5", "Bf4", "Bf5", "Nb5"):
         fork_board.push_san(san)
     m_defend = chess.Move.from_uci("b8a6")     # Stops fork (-20 cp)
-    m_allow_fork = chess.Move.from_uci("e7e6") # Ignores fork (-215 cp -> +2.15 gift!)
+    m_allow_fork = chess.Move.from_uci("e7e6") # Ignores fork (-215 cp -> +2.15 clean gift!)
     m_hang_queen = chess.Move.from_uci("d8d6") # Terrible -620 cp Queen blunder (must be rejected by gift_floor_cp)
     b_def = fork_board.copy(); b_def.push(m_defend)
     b_all = fork_board.copy(); b_all.push(m_allow_fork)
@@ -390,6 +403,56 @@ def test_youre_welcome_two_phase_gambit_trap_latch_and_cat_and_mouse() -> None:
             AnalysisResult(move=chess.Move.from_uci("e2e3"), pv=[chess.Move.from_uci("e2e3")], score_cp=5, score_mate=None, depth=6),
         ],
     }
+
+    # Hostile Judge #3 check: a -370 cp 'gambit_accept' piece-hang must lose to a clean -210 cp gift
+    hj_board = chess.Board()
+    for san in ("e4", "e5", "Nf3", "Nc6", "Bc4", "Nf6", "d4"):
+        hj_board.push_san(san)
+    m_hj_best = chess.Move.from_uci("e5d4")
+    m_hj_clean_gift = chess.Move.from_uci("d7d6")
+    m_hj_bad_grab = chess.Move.from_uci("f6e4")  # undefended e4 pawn grab ('gambit_accept') that hangs a piece (-370 cp)
+    b_hj_best = hj_board.copy(); b_hj_best.push(m_hj_best)
+    b_hj_clean = hj_board.copy(); b_hj_clean.push(m_hj_clean_gift)
+    b_hj_bad = hj_board.copy(); b_hj_bad.push(m_hj_bad_grab)
+    hj_script = {
+        _k(hj_board): [
+            AnalysisResult(move=m_hj_best, pv=[m_hj_best], score_cp=-10, score_mate=None, depth=8),
+            AnalysisResult(move=m_hj_clean_gift, pv=[m_hj_clean_gift], score_cp=-210, score_mate=None, depth=8),
+            AnalysisResult(
+                move=m_hj_bad_grab,
+                pv=[m_hj_bad_grab, chess.Move.from_uci("c4f7"), chess.Move.from_uci("e8f7"), chess.Move.from_uci("d1d5")],
+                score_cp=-370,
+                score_mate=None,
+                depth=8,
+            ),
+        ],
+        _k(b_hj_best): [
+            AnalysisResult(move=chess.Move.from_uci("e1g1"), pv=[chess.Move.from_uci("e1g1")], score_cp=10, score_mate=None, depth=6),
+            AnalysisResult(move=chess.Move.from_uci("e4e5"), pv=[chess.Move.from_uci("e4e5")], score_cp=5, score_mate=None, depth=6),
+        ],
+        _k(b_hj_clean): [
+            AnalysisResult(move=chess.Move.from_uci("d4e5"), pv=[chess.Move.from_uci("d4e5")], score_cp=210, score_mate=None, depth=6),
+            AnalysisResult(move=chess.Move.from_uci("e1g1"), pv=[chess.Move.from_uci("e1g1")], score_cp=20, score_mate=None, depth=6),
+        ],
+        _k(b_hj_bad): [
+            AnalysisResult(move=chess.Move.from_uci("d4e5"), pv=[chess.Move.from_uci("d4e5")], score_cp=370, score_mate=None, depth=6),
+            AnalysisResult(move=chess.Move.from_uci("e1g1"), pv=[chess.Move.from_uci("e1g1")], score_cp=350, score_mate=None, depth=6),
+        ],
+    }
+    # Compare clean gift (-210 cp) vs sloppy -370 cp gambit_accept piece-hang (when best move is quiet a7a6 -10 cp)
+    hj_no_pxp = dict(hj_script)
+    m_hj_quiet = chess.Move.from_uci("a7a6")
+    b_hj_q = hj_board.copy(); b_hj_q.push(m_hj_quiet)
+    hj_no_pxp[_k(hj_board)] = [
+        AnalysisResult(move=m_hj_quiet, pv=[m_hj_quiet], score_cp=-10, score_mate=None, depth=8),
+        AnalysisResult(move=m_hj_clean_gift, pv=[m_hj_clean_gift], score_cp=-210, score_mate=None, depth=8),
+        hj_script[_k(hj_board)][2],
+    ]
+    hj_no_pxp[_k(b_hj_q)] = hj_script[_k(b_hj_best)]
+    sel_hj = select_styled_move(_ScriptedAnalyzer(hj_no_pxp), hj_board, style="youre_welcome", gift_used=False)
+    bad_cand = next(c for c in sel_hj.candidates if c.move_uci == "f6e4")
+    assert "gambit_accept" in bad_cand.motifs
+    assert sel_hj.selected_move_uci == "d7d6"
 
     # Phase 1 (gift_used=False): lets White execute the Nc7+ fork and closes the latch!
     sel_gift = select_styled_move(_ScriptedAnalyzer(fork_script), fork_board, style="youre_welcome", gift_used=False)

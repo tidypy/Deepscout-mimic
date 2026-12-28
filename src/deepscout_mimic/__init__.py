@@ -53,6 +53,7 @@ from deepscout_mimic.trap_book import (
     PersonaKind,
     TrapBookOutput,
     build_trap_bait_book,
+    validate_curated_bait_lines,
 )
 from deepscout_mimic.tuner import (
     CustomEngineProfile,
@@ -147,4 +148,5 @@ __all__ = [
     "select_move_for_fen",
     "select_styled_move",
     "should_analyze_position",
+    "validate_curated_bait_lines",
 ]

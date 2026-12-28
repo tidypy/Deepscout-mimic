@@ -204,6 +204,27 @@ CURATED_BAIT_LINES: Tuple[CuratedBaitLine, ...] = (
 )
 
 
+def validate_curated_bait_lines(
+    lines: Sequence[CuratedBaitLine] = CURATED_BAIT_LINES,
+) -> Dict[str, List[str]]:
+    """Verify every CuratedBaitLine parses strictly as legal SAN from the initial chess position."""
+    parsed_uci: Dict[str, List[str]] = {}
+    for line in lines:
+        board = chess.Board()
+        uci_seq: List[str] = []
+        for ply_idx, san_token in enumerate(line.moves_san, start=1):
+            try:
+                mv = board.parse_san(san_token)
+            except ValueError as exc:
+                raise ValueError(
+                    f"Invalid SAN '{san_token}' at ply {ply_idx} in curated line '{line.slug}'"
+                ) from exc
+            uci_seq.append(mv.uci())
+            board.push(mv)
+        parsed_uci[line.slug] = uci_seq
+    return parsed_uci
+
+
 def _material_balance(board: chess.Board, color: chess.Color) -> int:
     total = 0
     for pt, val in _MAT_VALUES.items():
@@ -378,16 +399,30 @@ def build_trap_bait_book(
     min_tier: int = 0,
     max_games: int = 2000,
     max_opening_ply: int = 20,
-    min_material_swing: int = 1,
+    min_comeback_deficit: int = 2,
+    min_gambit_grab: int = 1,
+    min_material_swing: Optional[int] = None,
 ) -> TrapBookOutput:
     """
     Compile a Polyglot (.bin) Trap-Bait & Gambit-Acceptor book for You're Welcome / Swindler bots.
 
     - Adds curated famous traps & gambit acceptances (recording the bot side's moves).
-    - Optionally mines a copied .sqlite/.pgn for real opening comeback/gambit lines where a side
-      dropped >= min_material_swing material units (or accepted an opponent gambit) within
-      max_opening_ply and STILL won or drew.
+    - Optionally mines a copied .sqlite/.pgn for real opening comeback/gambit lines:
+      * Comeback arm requires >= min_comeback_deficit (default 2 units: piece/exchange/2 pawns)
+        so ordinary 1-pawn fluctuations do not dilute curated trap lines.
+      * Gambit-accept arm (youre_welcome / both) requires >= min_gambit_grab (default 1 pawn).
     """
+    comeback_thresh = (
+        max(1, int(min_material_swing))
+        if min_material_swing is not None
+        else max(1, int(min_comeback_deficit))
+    )
+    gambit_thresh = (
+        max(1, int(min_material_swing))
+        if min_material_swing is not None
+        else max(1, int(min_gambit_grab))
+    )
+
     writer = PolyglotWriter()
     pgn_writer = PGNWriter(Path(output_pgn)) if output_pgn is not None else None
 
@@ -401,6 +436,15 @@ def build_trap_bait_book(
 
             board = chess.Board()
             target_turn = chess.WHITE if line.bot_color == "white" else chess.BLACK
+            parsed_moves: List[Tuple[chess.Board, chess.Move, int]] = []
+            try:
+                for ply_idx, san_token in enumerate(line.moves_san, start=1):
+                    move = board.parse_san(san_token)
+                    parsed_moves.append((board.copy(), move, ply_idx))
+                    board.push(move)
+            except ValueError:
+                continue
+
             pgn_game = chess.pgn.Game() if pgn_writer is not None else None
             pgn_node: Any = pgn_game
             if pgn_game is not None:
@@ -410,17 +454,12 @@ def build_trap_bait_book(
                 pgn_game.headers["Black"] = "Bot (Gift/Swindle)" if line.bot_color == "black" else "Human Challenger"
                 pgn_game.headers["Result"] = "*"
 
-            for ply_idx, raw_san in enumerate(line.moves_san, start=1):
-                # Normalize 'cd4' shorthand if present to strict SAN 'cxd4'
-                san_token = "cxd4" if raw_san == "cd4" else raw_san
-                move = board.parse_san(san_token)
-                if board.turn == target_turn:
-                    # Decay weight gently with ply depth so early branching stays rich & deterministic
+            for pre_board, move, ply_idx in parsed_moves:
+                if pre_board.turn == target_turn:
                     ply_weight = max(100, line.weight - ply_idx * 5)
-                    writer.add_entry(board, move, weight=ply_weight)
+                    writer.add_entry(pre_board, move, weight=ply_weight)
                 if pgn_node is not None:
                     pgn_node = pgn_node.add_variation(move)
-                board.push(move)
 
             if pgn_writer is not None and pgn_game is not None:
                 pgn_writer.write_game(pgn_game)
@@ -440,7 +479,6 @@ def build_trap_bait_book(
             except ValueError:
                 continue
 
-            # Track opening material swings per side up to max_opening_ply
             history: List[Tuple[chess.Board, chess.Move]] = []
             min_bal_white = 0
             max_bal_white = 0
@@ -460,14 +498,14 @@ def build_trap_bait_book(
                 min_bal_white = min(min_bal_white, w_bal)
                 max_bal_white = max(max_bal_white, w_bal)
 
-                if w_bal <= -min_material_swing:
+                if w_bal <= -comeback_thresh:
                     sustained_white_deficit += 1
                     if sustained_white_deficit >= 2:
                         white_comeback_ply = ply_idx
                 else:
                     sustained_white_deficit = 0
 
-                if w_bal >= min_material_swing:
+                if w_bal >= comeback_thresh:
                     sustained_black_deficit += 1
                     if sustained_black_deficit >= 2:
                         black_comeback_ply = ply_idx
@@ -475,11 +513,9 @@ def build_trap_bait_book(
                     sustained_black_deficit = 0
 
             recorded_this_game = False
-            # Case 1: Side went DOWN material in opening and still won/drew (Swindler comeback!)
-            # Case 2 (youre_welcome / both): Side accepted a gambit pawn (went UP material) and survived
             for side_color, side_name, side_score, comeback_ply, gambit_grabbed in (
-                (chess.WHITE, "white", w_sc, white_comeback_ply, max_bal_white >= min_material_swing),
-                (chess.BLACK, "black", b_sc, black_comeback_ply, min_bal_white <= -min_material_swing),
+                (chess.WHITE, "white", w_sc, white_comeback_ply, max_bal_white >= gambit_thresh),
+                (chess.BLACK, "black", b_sc, black_comeback_ply, min_bal_white <= -gambit_thresh),
             ):
                 if bot_color != "both" and bot_color != side_name:
                     continue
