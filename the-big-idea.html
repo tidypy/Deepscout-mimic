@@ -220,7 +220,7 @@
           <tbody>
             <tr style="border-bottom: 1px solid var(--border);">
               <td style="padding: 8px 10px;"><strong>Profile a player's style</strong></td>
-              <td style="padding: 8px 10px; color: var(--muted);">Run full-game engine analysis on 100–1,000 games (tens of minutes to hours)</td>
+              <td style="padding: 8px 10px; color: var(--muted);">Run full-game engine analysis on 100–1,000 games (<span style="color: #f85149; font-weight: 600;">tens of minutes to hours</span>)</td>
               <td style="padding: 8px 10px; color: var(--green);"><strong>&lt; 1 second</strong> (zero-engine 3-axis EAS scan)</td>
             </tr>
             <tr style="border-bottom: 1px solid var(--border);">
@@ -230,17 +230,17 @@
             </tr>
             <tr style="border-bottom: 1px solid var(--border);">
               <td style="padding: 8px 10px;"><strong>Tune 11 style dials to match a player</strong></td>
-              <td style="padding: 8px 10px; color: var(--muted);">Hand-tweak UCI options &amp; play long test matches / suites (hours–days)</td>
+              <td style="padding: 8px 10px; color: var(--muted);">Hand-tweak UCI options &amp; play long test matches / suites (<span style="color: #f85149; font-weight: 600;">hours–days</span>)</td>
               <td style="padding: 8px 10px; color: var(--green);"><strong>~10 seconds</strong> (48 trials, 4 workers, early-stop + same-PID)</td>
             </tr>
             <tr style="border-bottom: 1px solid var(--border);">
               <td style="padding: 8px 10px;"><strong>Build a player or counter-opening book</strong></td>
-              <td style="padding: 8px 10px; color: var(--muted);">Manually curate PGN trees &amp; compile books step by step</td>
+              <td style="padding: 8px 10px; color: var(--muted);">Manually curate PGN trees to find exploits/brilliancies (<span style="color: #f85149; font-weight: 600;">hours, days, months, years</span>)</td>
               <td style="padding: 8px 10px; color: var(--green);"><strong>~1–2 seconds</strong> (Zobrist-deduped Polyglot <code>.bin</code>)</td>
             </tr>
             <tr>
               <td style="padding: 8px 10px;"><strong>Verify tuned engine matches unseen games</strong></td>
-              <td style="padding: 8px 10px; color: var(--muted);">Play dozens of slow sparring games &amp; eyeball results</td>
+              <td style="padding: 8px 10px; color: var(--muted);">Play dozens of slow sparring games &amp; <span style="color: #f85149; font-weight: 600;">eyeball rolling results</span></td>
               <td style="padding: 8px 10px; color: var(--green);"><strong>Instant holdout check</strong> (raw-cp gap, Top-1%, Top-3%)</td>
             </tr>
           </tbody>
