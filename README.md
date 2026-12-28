@@ -48,6 +48,70 @@ For human sparring (< 2850 Elo), NNUE strength is counterproductive because neur
    * Exposes `deepscout-mimic` subcommands (`emulator`, `repertoire`, `anti-repertoire`, `anti-emulator`, `inspect-uci`) with `--json` line output for standalone CLI or DeepScout Tauri/FastAPI sidecar integration.
    * `PolyglotWriter` deduplicates by Zobrist hash, encodes standard castling as king-captures-rook per Polyglot specification, and sorts entries within each bucket by descending weight.
 
+## Workflow Diagrams (Per Feature)
+
+### Mode 1 — Player Emulator (`emulator`)
+```mermaid
+flowchart LR
+    A["Copied DeepScout .sqlite or .pgn"] --> B["DuckDB READ_ONLY Attach / PGN Loader"]
+    B --> C["compute_eas_vector (Zero-Engine EAS)"]
+    B --> D["extract_middlegame_fens (Moves 12-32, >=14 pieces, Zobrist dedup)"]
+    D --> E["Optional Engine Ambiguity Filter (2-4 moves within 60cp, non-blunder)"]
+    E --> F["Game-Grouped Split (Zero game_id Leakage: Train + Holdout)"]
+    F --> G["Coordinator: Enqueue Trial #0 (all Weight_*=100) into SQLite3TrialQueue"]
+    G --> H["Parallel Rustuna Workers (Threads=1, in-place reconfigure + TT.clear)"]
+    H --> I["Early-Stop Check at <25% FENs + Strict Finite JSON Journal"]
+    I --> J["Holdout Eval (Gap cp, Top-1%, Top-3%)"]
+    J --> K["Apply Post-Tuning UCI_Elo -> custom_engines.json Profile"]
+```
+
+### Mode 2 — Player Repertoire (`repertoire`)
+```mermaid
+flowchart LR
+    A["Copied DeepScout .sqlite or .pgn"] --> B["load_player_games (READ_ONLY / Tier-Gated)"]
+    B --> C["Walk Opening Plies (1..max_opening_ply)"]
+    C --> D["Deduplicate by Polyglot Zobrist Hash + Move UCI"]
+    D --> E["Count Frequencies & W/D/L (Skip '*' in Win-Rate)"]
+    E --> F["PolyglotWriter (Frequency Weight, King-Captures-Rook Castling, Sort Desc)"]
+    F --> G["Export Player .bin Book + Optional Annotated Tabiya .pgn"]
+```
+
+### Mode 3 — Anti-Player Repertoire (`anti-repertoire`)
+```mermaid
+flowchart LR
+    A["Copied DeepScout .sqlite or .pgn"] --> B["load_player_games (READ_ONLY)"]
+    B --> C["Collect Opponent-Turn Opening Positions"]
+    C --> D["Score Target Player Win-Rate per (Zobrist, Counter-Move)"]
+    D --> E["Filter Lowest Win-Rate Tabiyas (<= max_target_win_rate)"]
+    E --> F["Optional EngineManager Probe (Confirm/Reinforce Top Counter-Moves)"]
+    F --> G["Weight Inversely to Target Win-Rate -> PolyglotWriter"]
+    G --> H["Export Counter-Repertoire .bin Book + Optional .pgn"]
+```
+
+### Mode 4 — Anti-Player Emulator (`anti-emulator`)
+```mermaid
+flowchart LR
+    A["Copied DeepScout .sqlite or .pgn"] --> B["load_player_games (READ_ONLY)"]
+    B --> C["compute_eas_vector (Sacs, Short Wins, Bad Draws, Reciprocal Trades)"]
+    C --> D["Invert EAS Vector (suggested_anti_weights)"]
+    D --> E["High-EAS Target -> Prophylactic Grinder (High KingDefense, Trades, Pawns)"]
+    D --> F["Low-EAS Target -> Sharp Attacker (High KingAttack, Mobility, Initiative)"]
+    E --> G["build_custom_engine_profile (+ Optional UCI_Elo)"]
+    F --> G
+    G --> H["Export Anti-Player custom_engines.json Profile"]
+```
+
+### Phase 2 — DeepScout Chess Integration (`/api/v1/mimic/*`)
+```mermaid
+flowchart TD
+    UI["DeepScout Tauri / React UI"] --> API["DeepScout FastAPI (core/api/main.py)"]
+    API --> R["core/features/mimic/router.py (/api/v1/mimic/*)"]
+    R --> PKG["Editable Package: deepscout_mimic (Separate Repo, Zero ../ Imports)"]
+    PKG --> DB["DuckDB READ_ONLY SQLite Attach (Zero Schema Mutations)"]
+    PKG --> ENG["engines/sf_classical_mimic.exe (11 Weight_* HCE Levers)"]
+    PKG --> OUT["Outputs: custom_engines.json Profile + Polyglot .bin Book"]
+```
+
 ## Stack
 * **Database Source:** DeepScout SQLite fixtures via DuckDB `READ_ONLY` attach (with PGN fallback)
 * **Base Tunable Engine:** Patched Stockfish `SF_classical` (`9587eee`, pure HCE, zero NNUE) + universal UCI introspection

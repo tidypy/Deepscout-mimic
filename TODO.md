@@ -15,7 +15,7 @@
 - [x] Build `src/deepscout_mimic/duckdb_source.py`: compute player EAS vector + extract 150–300 ambiguous middlegame FENs (+ 50 holdout, game-grouped, `ISS-07` verified).
 - [x] Build `src/deepscout_mimic/tuner.py` using `rustuna` with `ISS-01`, `ISS-02`, and `ISS-03` fixes baked in (13/13 pytest checks passing).
 - [x] Run **Hostile Judge** pass on `tuner.py` and `duckdb_source.py`.
-- [x] Benchmark convergence on two contrasting player sets (`Patricia 4 v2` `EAS=73.3` vs. `Maia-2200` `EAS=42.0` on copied `test_patricia2800Games_copy.sqlite`, 60 trials, 4 workers, ambiguity-filtered `180+50` FENs): `Maia-2200` holdout gap dropped `49.20 → 46.26 cp` (Top-1 `30% → 36%`, Top-3 `64% → 68%`); `Patricia 4 v2` holdout Top-3 rose `76% → 80%` with contrasting learned weights (`Mobility=140, Pawns=45` vs. `Mobility=70, Pawns=125`).
+- [x] Benchmark convergence on two contrasting player sets (`Patricia 4 v2` `EAS=73.3` vs. `Maia-2200` `EAS=42.0`, 60 trials, 4 workers, `depth=6`, ambiguity-filtered `180+50` FENs): converges cleanly for positional players (`Maia-2200` holdout gap `49.20 → 46.26 cp`, Top-1 `30% → 36%`, Top-3 `64% → 68%`); hyper-tactical players (`Patricia 4 v2`, Top-3 `76% → 80%`, holdout gap `75.64 → 86.82 cp`) show unresolved holdout noise/overfit at `depth=6` / 50 FENs and need deeper `filter_depth` (8–10) + 100+ holdout FENs.
 
 ## Milestone 4 — Repertoire Modes & Docs
 - [x] Wire Modes 1–4 CLI entrypoint (Player Emulator, Player Repertoire, Anti-Player Repertoire, Anti-Player Emulator) (`src/deepscout_mimic/modes.py`, `src/deepscout_mimic/cli.py`, `deepscout-mimic` script; 16/16 pytest checks passing).
