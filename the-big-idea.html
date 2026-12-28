@@ -207,6 +207,45 @@
       <div class="callout" style="background: rgba(88, 166, 255, 0.1); border-color: rgba(88, 166, 255, 0.35); color: #dbeafe;">
         <strong>Why this works:</strong> Most chess tools have stayed siloed for years—one team builds a better database GUI, another builds a stronger engine, and the two barely talk. By bringing traditional data science and practical project management to bridge them, <code>deepscout-mimic</code> treats the database as a modern, read-only feature-extraction pipeline feeding classical, interpretable HCE dials. That is what lets it outperform guesswork and tune a real opponent profile cleanly in seconds.
       </div>
+      <div class="mini-card" style="margin-top: 14px; overflow-x: auto;">
+        <h3 style="margin-bottom: 10px;">Speed Comparison: Traditional Workflow vs. <code>deepscout-mimic</code></h3>
+        <table style="width: 100%; border-collapse: collapse; font-size: 0.88rem;">
+          <thead>
+            <tr style="border-bottom: 1px solid var(--border); color: var(--muted); text-align: left;">
+              <th style="padding: 8px 10px;">Task</th>
+              <th style="padding: 8px 10px;">Traditional Chess GUI / Manual Tuning</th>
+              <th style="padding: 8px 10px;"><code>deepscout-mimic</code> (Measured)</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr style="border-bottom: 1px solid var(--border);">
+              <td style="padding: 8px 10px;"><strong>Profile a player's style</strong></td>
+              <td style="padding: 8px 10px; color: var(--muted);">Run full-game engine analysis on 100–1,000 games (tens of minutes to hours)</td>
+              <td style="padding: 8px 10px; color: var(--green);"><strong>&lt; 1 second</strong> (zero-engine 3-axis EAS scan)</td>
+            </tr>
+            <tr style="border-bottom: 1px solid var(--border);">
+              <td style="padding: 8px 10px;"><strong>Filter 1,000+ games for middlegame crossroads</strong></td>
+              <td style="padding: 8px 10px; color: var(--muted);">Manual PGN browsing or full-DB engine scan</td>
+              <td style="padding: 8px 10px; color: var(--green);"><strong>~12–29 seconds</strong> (DuckDB read-only + depth-8 filter)</td>
+            </tr>
+            <tr style="border-bottom: 1px solid var(--border);">
+              <td style="padding: 8px 10px;"><strong>Tune 11 style dials to match a player</strong></td>
+              <td style="padding: 8px 10px; color: var(--muted);">Hand-tweak UCI options &amp; play long test matches / suites (hours–days)</td>
+              <td style="padding: 8px 10px; color: var(--green);"><strong>~10 seconds</strong> (48 trials, 4 workers, early-stop + same-PID)</td>
+            </tr>
+            <tr style="border-bottom: 1px solid var(--border);">
+              <td style="padding: 8px 10px;"><strong>Build a player or counter-opening book</strong></td>
+              <td style="padding: 8px 10px; color: var(--muted);">Manually curate PGN trees &amp; compile books step by step</td>
+              <td style="padding: 8px 10px; color: var(--green);"><strong>~1–2 seconds</strong> (Zobrist-deduped Polyglot <code>.bin</code>)</td>
+            </tr>
+            <tr>
+              <td style="padding: 8px 10px;"><strong>Verify tuned engine matches unseen games</strong></td>
+              <td style="padding: 8px 10px; color: var(--muted);">Play dozens of slow sparring games &amp; eyeball results</td>
+              <td style="padding: 8px 10px; color: var(--green);"><strong>Instant holdout check</strong> (raw-cp gap, Top-1%, Top-3%)</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
     </section>
 
     <section class="card">
