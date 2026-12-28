@@ -204,6 +204,9 @@
       <div class="callout">
         After tuning those 11 dials to match <strong>how</strong> someone thinks, we use Stockfish's built-in <strong>Elo limiter</strong> (<code>1350–2850</code>) to cap <strong>how strong</strong> it plays. <strong>Style first, strength second.</strong>
       </div>
+      <div class="callout" style="background: rgba(88, 166, 255, 0.1); border-color: rgba(88, 166, 255, 0.35); color: #dbeafe;">
+        <strong>Why this works:</strong> Most chess tools silo the database from the engine. Treating the DB as a read-only feature-extraction pipeline feeding classical, interpretable HCE dials is what makes the whole thing work cleanly in seconds instead of guessing blindly.
+      </div>
     </section>
 
     <section class="card">
