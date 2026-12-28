@@ -25,6 +25,13 @@ from deepscout_mimic.modes import (
     run_mode3_anti_repertoire,
     run_mode4_anti_emulator,
 )
+from deepscout_mimic.move_selector import (
+    MoveCandidate,
+    MoveSelectionResult,
+    SelectionStyle,
+    select_move_for_fen,
+    select_styled_move,
+)
 from deepscout_mimic.pgn_writer import AnalyzedGame, PGNWriter
 from deepscout_mimic.ply_utils import (
     format_ply_for_display,
@@ -73,6 +80,8 @@ __all__ = [
     "EvalSummary",
     "GameRecord",
     "MiddlegameSample",
+    "MoveCandidate",
+    "MoveSelectionResult",
     "PGNWriter",
     "Perspective",
     "PolyglotWriter",
@@ -80,6 +89,7 @@ __all__ = [
     "Priority",
     "RepertoireOutput",
     "RepertoireWorker",
+    "SelectionStyle",
     "SystemResources",
     "TabiyaStat",
     "TunerConfig",
@@ -112,5 +122,7 @@ __all__ = [
     "run_mode4_anti_emulator",
     "run_tuning",
     "sanitize_user_attrs",
+    "select_move_for_fen",
+    "select_styled_move",
     "should_analyze_position",
 ]

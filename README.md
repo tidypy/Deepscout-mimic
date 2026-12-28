@@ -45,8 +45,9 @@ For human sparring (< 2850 Elo), NNUE strength is counterproductive because neur
    * Coordinates parallel Windows `spawn` workers (`logical_cpus - 2`, `Threads = 1` per worker) over `SQLite3TrialQueue` + `JournalFileStorage`, pre-enqueuing Trial #0 (`all Weight_* = 100`) and optional Trial #1 (`EASStyleVector.suggested_mimic_weights()`) before spawning.
    * Uses a one-sided anti-deflation Centipawn Gap Loss (`gap / min(1.0, max(0.40, mean(Weight_*) / 100))`) during optimization—blocking both `< 100` global weight deflation and `> 100` dummy-weight denominator inflation—while reporting holdout comparisons strictly in un-rescaled raw centipawns (`scale = 1.0`). Enforces manual early-stopping at `< 25%` of training FENs and strict RFC 8259 JSON finiteness (`±10000` cp mate clamp, finite missing-score penalties, `math.isfinite()` guards).
    * Evaluates holdout Centipawn Gap Loss plus Top-1 / Top-3 move agreement and exports DeepScout `UserData/custom_engines.json`-compatible profiles with `UCI_LimitStrength` + `UCI_Elo` applied *after* style tuning.
-4. **4-Mode CLI & Repertoire Builders (`src/deepscout_mimic/modes.py`, `cli.py`, `polyglot_writer.py`):**
-   * Exposes `deepscout-mimic` subcommands (`emulator`, `repertoire`, `anti-repertoire`, `anti-emulator`, `inspect-uci`) with `--json` line output for standalone CLI or DeepScout Tauri/FastAPI sidecar integration.
+4. **4-Mode CLI, Repertoire Builders & Styled Move Selector (`src/deepscout_mimic/modes.py`, `move_selector.py`, `cli.py`, `polyglot_writer.py`):**
+   * Exposes `deepscout-mimic` subcommands (`emulator`, `repertoire`, `anti-repertoire`, `anti-emulator`, `select-move`, `inspect-uci`) with `--json` line output for standalone CLI or DeepScout Tauri/FastAPI sidecar integration.
+   * `move_selector.py` wraps **any** UCI engine (tuned `SF_classical` HCE or Stockfish NNUE) with a pure-Python `MultiPV=4` + depth-6 `MultiPV=2` reply-fragility layer (`normal`, `tricky !?`, `brilliant !!`) powering Mode 3 counter-repertoires and live sparring bots via `POST /api/v1/mimic/select-move`.
    * `PolyglotWriter` deduplicates by Zobrist hash, encodes standard castling as king-captures-rook per Polyglot specification, and sorts entries within each bucket by descending weight.
 
 ## Workflow Diagrams (Per Feature)
@@ -138,8 +139,11 @@ python -m venv .venv
 # Mode 2: Player Repertoire (frequency-weighted Polyglot .bin book)
 .\.venv\Scripts\deepscout-mimic.exe repertoire --source samples\games.sqlite --player "Kasparov" --output-bin out\kasparov.bin
 
-# Mode 3: Anti-Player Repertoire (counter-repertoire targeting lowest win-rate tabiyas)
-.\.venv\Scripts\deepscout-mimic.exe anti-repertoire --source samples\games.sqlite --player "Kasparov" --output-bin out\anti_kasparov.bin --engine engines\sf_classical_mimic.exe
+# Mode 3: Anti-Player Repertoire (counter-repertoire targeting lowest win-rate tabiyas, optional tricky/brilliant style)
+.\.venv\Scripts\deepscout-mimic.exe anti-repertoire --source samples\games.sqlite --player "Kasparov" --output-bin out\anti_kasparov.bin --engine engines\sf_classical_mimic.exe --style tricky
+
+# Styled Move Selector (Tricky !? narrow-defense trap or Brilliant !! sound sacrifice on any UCI engine)
+.\.venv\Scripts\deepscout-mimic.exe select-move --fen "r1bqk2r/pppp1ppp/2n2n2/2b1p3/2B1P3/5N2/PPPP1PPP/RNBQK2R w KQkq - 4 4" --engine engines\sf_classical_mimic.exe --style tricky --elo 1750
 
 # Mode 4: Anti-Player Emulator (invert EAS style vector into neutralizing profile JSON)
 .\.venv\Scripts\deepscout-mimic.exe anti-emulator --source samples\games.sqlite --player "Kasparov" --engine engines\sf_classical_mimic.exe --output-dir out\anti_kasparov --elo 2750

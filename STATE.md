@@ -1,13 +1,12 @@
 # STATE.md — `deepscout-mimic`
 
-* **Phase:** 6 — Complete (Standby / Ready for Real-Player PGN Benchmark & DeepScout UI Wiring)
-* **Branch:** `main` (synced with `origin/main`)
-* **Goal:** All 4 modes, 3-axis EAS + confidence damping, raw-cp holdout A/B validation, Phase 2 DeepScout FastAPI wiring, and static HTML docs (`workflows.html`, `the-big-idea.html`) complete and pushed.
+* **Phase:** 7 — Complete (MultiPV Root `MoveSelector` `tricky !?` & `brilliant !!` Wired & Verified)
+* **Branch:** `main`
+* **Goal:** Pure-Python `MoveSelector` (`MultiPV=4` + depth-6 `MultiPV=2` reply-fragility + tactical motif & sacrifice scoring) wired into Mode 3 (`--style normal|tricky|brilliant`), standalone CLI (`select-move`), and DeepScout FastAPI (`POST /api/v1/mimic/select-move`, 8 OpenAPI routes verified).
 * **Plan:**
-  - [x] 1. Milestone 1: Patched `SF_classical` (`9587eee`) built via portable `tools/w64devkit/` (`4746616` bit-exact bench nodes, 11 `Weight_*` UCI spin options, Hostile Judge approved).
-  - [x] 2. Milestone 2: Pure-Python headless core (`engine_manager`, `uci_inspector`, `repertoire_worker`, `polyglot_writer`, `pgn_writer`, `ply_utils`, `config`) fixing `ISS-04..06`.
-  - [x] 3. Milestone 3A/3B: `duckdb_source.py` (`ISS-07`) + `tuner.py` (`ISS-01..03`) verified and Hostile Judge approved.
-  - [x] 4. Milestone 4 & Phase 2: Modes 1–4 pipeline (`modes.py`), CLI/JSON-lines sidecar (`cli.py`), 7 DeepScout FastAPI routes (`/api/v1/mimic/*`), `README.md` Under the Hood + Mermaid diagrams.
-  - [x] 5. Phase 6: 3-axis EAS (`sac_appetite`, `positional_pressure`, equal-non-pawn `trade_appetite`) + `sample_confidence`, one-sided anti-deflation loss, fixed raw-cp holdout A/B benchmark (`Patricia 4 v2`: `66.72 → 57.63 cp` [−13.6%]; `Maia-2200`: `58.45 → 42.61 cp` [−27.1%], Top-3 `60.0% → 73.8%`), plus `workflows.html` and `the-big-idea.html`.
-  - [ ] 6. Backlog in `TODO.md`: procure real-player PGN/SQLite (e.g., Hikaru/GothamChess) for blind holdout test; optional Mode 3 **Tricky (`!?`)** & **Brilliant (`!!`)** repertoire filters / presets.
-* **Build:** `.venv\Scripts\python.exe -m pytest -v` | Status: `VERIFIED` (17 passed in 3.61s)
+  - [x] 1. Milestones 1–4 & Phase 6 complete (patched `SF_classical`, 3-axis EAS + confidence, raw-cp holdout A/B verified).
+  - [x] 2. Implemented `src/deepscout_mimic/move_selector.py` (`normal`, `tricky !?`, `brilliant !!`, Elo-scaled concession budget, `-350 cp` blunder floor, zero silent 2-ply fallbacks).
+  - [x] 3. Wired `--style` into Mode 3 (`modes.py`, `cli.py`), added `select-move` CLI subcommand, and mounted `POST /api/v1/mimic/select-move` in DeepScout `core/features/mimic/router.py` (8 OpenAPI routes verified live).
+  - [x] 4. Added `tests/test_move_selector.py` (`20/20` pytest passing in `4.05s`) and updated `TODO.md`, `README.md`, and `workflows.html`.
+  - [ ] 5. Backlog in `TODO.md`: procure real-player PGN/SQLite (e.g., Hikaru/GothamChess) for blind holdout test.
+* **Build:** `.venv\Scripts\python.exe -m pytest -v` | Status: `VERIFIED` (20 passed in 4.05s)

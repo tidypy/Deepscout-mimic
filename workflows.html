@@ -375,8 +375,8 @@
     </div>
     <div class="tags">
       <span class="tag">SF_classical 9587eee (4,746,616 bench nodes)</span>
-      <span class="tag">17/17 pytest passing</span>
-      <span class="tag">3-Axis EAS + Scale-Invariant Loss</span>
+      <span class="tag">20/20 pytest passing</span>
+      <span class="tag">3-Axis EAS + Tricky/Brilliant Selector</span>
     </div>
   </header>
 
@@ -588,8 +588,8 @@
         color: "#f778ba",
         summary: "Targets a player's lowest win-rate opening tabiyas to construct a counter-repertoire .bin book and PGN, optionally reinforced by live engine probes.",
         showBench: false,
-        cli: `.\\.venv\\Scripts\\deepscout-mimic.exe anti-repertoire \\\n  --source samples\\games.sqlite \\\n  --player "Kasparov" \\\n  --output-bin out\\anti_kasparov.bin \\\n  --output-pgn out\\anti_kasparov.pgn \\\n  --engine engines\\sf_classical_mimic.exe \\\n  --depth 8 --max-win-rate 0.50 --json`,
-        api: `POST /api/v1/mimic/mode3/anti-repertoire\n{\n  "source_db": "samples/patriciaTourny_copy.sqlite",\n  "player_name": "Alekhine, Alexander",\n  "output_bin": "out/anti_alekhine.bin",\n  "engine_path": "C:\\\\...\\\\engines\\\\sf_classical_mimic.exe",\n  "engine_depth": 8,\n  "max_target_win_rate": 0.50\n}`,
+        cli: `.\\.venv\\Scripts\\deepscout-mimic.exe anti-repertoire \\\n  --source samples\\games.sqlite \\\n  --player "Kasparov" \\\n  --output-bin out\\anti_kasparov.bin \\\n  --output-pgn out\\anti_kasparov.pgn \\\n  --engine engines\\sf_classical_mimic.exe \\\n  --style tricky --depth 8 --reply-depth 6 --max-win-rate 0.50 --json`,
+        api: `POST /api/v1/mimic/mode3/anti-repertoire\n{\n  "source_db": "samples/patriciaTourny_copy.sqlite",\n  "player_name": "Alekhine, Alexander",\n  "output_bin": "out/anti_alekhine.bin",\n  "engine_path": "C:\\\\...\\\\engines\\\\sf_classical_mimic.exe",\n  "move_style": "tricky",\n  "engine_depth": 8,\n  "reply_depth": 6,\n  "max_target_win_rate": 0.50\n}`,
         steps: [
           {
             title: "Load Target Player Games",
@@ -610,13 +610,13 @@
             checks: ["Opponent-turn perspective", "Filters target win_rate <= max_target_win_rate"]
           },
           {
-            title: "Optional Live Engine Reinforcement",
-            sub: "Confirms or patches counter-moves at configurable depth",
-            module: "engine_manager.py :: EngineManager.analyze()",
-            badge: "Optional Engine",
-            desc: "When --engine is supplied, runs a single-threaded UCI engine on top weak tabiyas to confirm the strongest objective counter-move and add it to the counter book alongside empirically successful human replies.",
-            io: "Weak TabiyaStats + UCI engine → Reinforced counter moves + eval annotations",
-            checks: ["Real uciok + ping() handshake", "Clean engine.close() in finally"]
+            title: "Optional Live Engine Reinforcement (Normal / Tricky !? / Brilliant !!)",
+            sub: "MultiPV=4 + depth-6 MultiPV=2 reply-fragility & tactical motif scoring",
+            module: "move_selector.py :: select_styled_move()",
+            badge: "MoveSelector",
+            desc: "When --engine is supplied, runs MultiPV=4 on weak tabiyas with style='normal' (top move), 'tricky' (!? largest narrow-defense opponent reply gap within Elo-scaled concession budget, rejecting <= -350 cp blunders), or 'brilliant' (!! sound sacrifices <= 20 cp loss).",
+            io: "Weak TabiyaStats + UCI engine → Styled counter moves (!? / !!) + reply_gap & motif PGN notes",
+            checks: ["Works on SF_classical HCE or NNUE", "Rejects <= -350 cp blunders", "Real uciok + ping() handshake"]
           },
           {
             title: "Inverse-Win-Rate Polyglot Book & PGN",
@@ -674,7 +674,7 @@
         summary: "Zero-mingling architecture connecting standalone deepscout-mimic into DeepScout Chess's Tauri v2 + FastAPI sidecar via live editable install.",
         showBench: false,
         cli: `# Inside DeepScout's .venv (one-time live editable link):\n& "C:\\Users\\Dev\\Documents\\APPS\\lucaschessR6-main - TAURI\\.venv\\Scripts\\python.exe" -m pip install -e C:\\Users\\Dev\\Documents\\APPS\\Deepscout-mimic`,
-        api: `Mounted Routes on DeepScout core/api/main.py:\n  GET  /api/v1/mimic/health\n  POST /api/v1/mimic/inspect-uci\n  POST /api/v1/mimic/profile-eas\n  POST /api/v1/mimic/mode1/emulator\n  POST /api/v1/mimic/mode2/repertoire\n  POST /api/v1/mimic/mode3/anti-repertoire\n  POST /api/v1/mimic/mode4/anti-emulator`,
+        api: `Mounted Routes on DeepScout core/api/main.py (8 Routes):\n  GET  /api/v1/mimic/health\n  POST /api/v1/mimic/inspect-uci\n  POST /api/v1/mimic/profile-eas\n  POST /api/v1/mimic/select-move\n  POST /api/v1/mimic/mode1/emulator\n  POST /api/v1/mimic/mode2/repertoire\n  POST /api/v1/mimic/mode3/anti-repertoire\n  POST /api/v1/mimic/mode4/anti-emulator`,
         steps: [
           {
             title: "DeepScout Tauri / React Frontend",
@@ -689,10 +689,10 @@
             title: "DeepScout FastAPI Router",
             sub: "Non-blocking threadpool bridge in core/features/mimic/router.py",
             module: "core/features/mimic/router.py → core/api/main.py",
-            badge: "7 OpenAPI Routes",
-            desc: "Mounts APIRouter(prefix='/api/v1/mimic') on DeepScout's FastAPI app and offloads all DuckDB and UCI engine calls via FastAPI's run_in_threadpool() so the event loop never stalls.",
+            badge: "8 OpenAPI Routes",
+            desc: "Mounts APIRouter(prefix='/api/v1/mimic') on DeepScout's FastAPI app (including POST /select-move for Tricky !? / Brilliant !! sparring) and offloads all DuckDB and UCI engine calls via FastAPI's run_in_threadpool() so the event loop never stalls.",
             io: "HTTP request → run_in_threadpool(deepscout_mimic.*)",
-            checks: ["All 7 routes verified in app.openapi()", "Zero FastAPI imports inside deepscout_mimic"]
+            checks: ["All 8 routes verified in app.openapi()", "Zero FastAPI imports inside deepscout_mimic"]
           },
           {
             title: "Editable Package Import (Zero ../ Hacks)",

@@ -12,6 +12,7 @@ from deepscout_mimic.modes import (
     run_mode3_anti_repertoire,
     run_mode4_anti_emulator,
 )
+from deepscout_mimic.move_selector import select_move_for_fen
 from deepscout_mimic.uci_inspector import inspect_engine
 
 
@@ -65,6 +66,9 @@ def build_parser() -> argparse.ArgumentParser:
     p3.add_argument("--output-pgn", type=Path, default=None)
     p3.add_argument("--engine", type=Path, default=None, help="Optional UCI engine to reinforce counter lines.")
     p3.add_argument("--depth", type=int, default=8)
+    p3.add_argument("--reply-depth", type=int, default=6)
+    p3.add_argument("--style", choices=["normal", "tricky", "brilliant"], default="normal")
+    p3.add_argument("--elo", type=int, default=None, help="Optional target Elo scaling for tricky concession budget.")
     p3.add_argument("--min-tier", type=int, default=0)
     p3.add_argument("--max-games", type=int, default=None)
     p3.add_argument("--max-ply", type=int, default=24)
@@ -87,6 +91,17 @@ def build_parser() -> argparse.ArgumentParser:
     p5 = sub.add_parser("inspect-uci", help="Introspect a UCI engine binary and list tunable Weight_* options.")
     p5.add_argument("--engine", type=Path, required=True)
     p5.add_argument("--json", action="store_true")
+
+    # Utility: Styled Root Move Selector (Tricky !? / Brilliant !!)
+    p6 = sub.add_parser("select-move", help="Select a normal, tricky (!?), or brilliant (!!) move for a FEN.")
+    p6.add_argument("--fen", type=str, required=True)
+    p6.add_argument("--engine", type=Path, required=True)
+    p6.add_argument("--style", choices=["normal", "tricky", "brilliant"], default="tricky")
+    p6.add_argument("--depth", type=int, default=10)
+    p6.add_argument("--reply-depth", type=int, default=6)
+    p6.add_argument("--multipv", type=int, default=4)
+    p6.add_argument("--elo", type=int, default=None)
+    p6.add_argument("--json", action="store_true")
 
     return parser
 
@@ -150,6 +165,9 @@ def main(argv: Optional[List[str]] = None) -> int:
             output_pgn=args.output_pgn,
             engine_path=args.engine,
             engine_depth=args.depth,
+            reply_depth=args.reply_depth,
+            move_style=args.style,
+            target_elo=args.elo,
             min_tier=args.min_tier,
             max_games=args.max_games,
             max_opening_ply=args.max_ply,
@@ -189,6 +207,27 @@ def main(argv: Optional[List[str]] = None) -> int:
         else:
             weights = sorted(schema.tunable_weight_options().keys())
             print(f"{schema.engine_name} | {len(weights)} tunable weights: {', '.join(weights)}")
+        return 0
+
+    if args.command == "select-move":
+        sel = select_move_for_fen(
+            engine_path=args.engine,
+            fen=args.fen,
+            style=args.style,
+            depth=args.depth,
+            reply_depth=args.reply_depth,
+            multipv=args.multipv,
+            target_elo=args.elo,
+        )
+        if args.json:
+            _emit_json_line({"type": "result", "data": sel.model_dump(mode="json")})
+        else:
+            tag = f" {sel.selected_tag}" if sel.selected_tag else ""
+            print(
+                f"[{sel.style}] {sel.selected_move_san}{tag} ({sel.selected_move_uci}) | "
+                f"concession={sel.eval_concession_cp}cp | reply_gap={sel.reply_gap_cp}cp | "
+                f"motifs={sel.motifs}"
+            )
         return 0
 
     return 2

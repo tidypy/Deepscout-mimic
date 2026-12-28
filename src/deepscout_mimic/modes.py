@@ -21,6 +21,7 @@ from deepscout_mimic.duckdb_source import (
     load_player_games,
 )
 from deepscout_mimic.engine_manager import EngineManager
+from deepscout_mimic.move_selector import SelectionStyle, select_styled_move
 from deepscout_mimic.pgn_writer import PGNWriter
 from deepscout_mimic.polyglot_writer import PolyglotWriter
 from deepscout_mimic.tuner import (
@@ -323,6 +324,9 @@ def run_mode3_anti_repertoire(
     output_pgn: Optional[Path] = None,
     engine_path: Optional[Path] = None,
     engine_depth: int = 8,
+    reply_depth: int = 6,
+    move_style: SelectionStyle = "normal",
+    target_elo: Optional[int] = None,
     min_tier: int = 0,
     max_games: Optional[int] = None,
     max_opening_ply: int = 24,
@@ -333,7 +337,8 @@ def run_mode3_anti_repertoire(
     """
     Mode 3: Build a counter-repertoire targeting the player's lowest win-rate tabiyas.
 
-    When engine_path is supplied, validates/enhances weak tabiyas with top engine counter-moves.
+    When engine_path is supplied, validates/enhances weak tabiyas using MoveSelector
+    in 'normal', 'tricky' (!? narrow-defense traps), or 'brilliant' (!! sound sacrifices) style.
     """
     games = load_player_games(
         source_path=source_path,
@@ -379,12 +384,22 @@ def run_mode3_anti_repertoire(
             engine_note = ""
             if mgr is not None and probed < max_engine_probes:
                 probed += 1
-                res_list = mgr.analyze(board, depth_limit=engine_depth, multipv=1)
-                if res_list:
-                    eng_move = res_list[0].move
-                    if eng_move in board.legal_moves:
-                        writer.add_entry(board, eng_move, weight=max(50, anti_weight // 2))
-                        engine_note = f" engine_best={board.san(eng_move)}[{res_list[0].score_display()}]"
+                sel = select_styled_move(
+                    analyzer=mgr,
+                    board=board,
+                    style=move_style,
+                    depth=engine_depth,
+                    reply_depth=reply_depth,
+                    target_elo=target_elo,
+                )
+                eng_move = chess.Move.from_uci(sel.selected_move_uci)
+                if eng_move in board.legal_moves:
+                    boost = 1.25 if sel.selected_tag in ("!?", "!!") else 0.5
+                    writer.add_entry(board, eng_move, weight=max(50, int(anti_weight * boost)))
+                    tag_str = f" {sel.selected_tag}" if sel.selected_tag else ""
+                    gap_str = f" reply_gap={sel.reply_gap_cp}cp" if sel.reply_gap_cp > 0 else ""
+                    motif_str = f" motifs={','.join(sel.motifs)}" if sel.motifs else ""
+                    engine_note = f" engine_{move_style}={sel.selected_move_san}{tag_str}{gap_str}{motif_str}"
 
             if pgn_writer is not None:
                 game = chess.pgn.Game()
