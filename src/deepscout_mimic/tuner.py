@@ -62,9 +62,13 @@ class TunerConfig(BaseModel):
     missing_pv_penalty_cp: float = MISSING_PV_GAP_PENALTY_CP
     # Optional subset of Weight_* options (None = auto-introspect via UCI)
     weight_names: Optional[List[str]] = None
-    weight_min: int = 0
-    weight_max: int = 200
+    weight_min: int = 40
+    weight_max: int = 170
     weight_step: int = 5
+    # Optional Trial #1 warm-start prior (e.g. from EASStyleVector.suggested_mimic_weights())
+    warm_start_weights: Optional[Dict[str, int]] = None
+    # Prevent degenerate scale-deflation (shrinking all Weight_* -> 40 to compress raw cp diffs)
+    normalize_by_weight_scale: bool = True
     seed: int = 42
 
 
@@ -227,6 +231,7 @@ def evaluate_fen_batch(
     missing_pv_penalty_cp: float = MISSING_PV_GAP_PENALTY_CP,
     check_top3: bool = False,
     clear_hash: bool = True,
+    normalize_by_weight_scale: bool = False,
 ) -> EvalSummary:
     """
     Reconfigure evaluator in-place and compute mean Centipawn Gap Loss across samples.
@@ -246,6 +251,12 @@ def evaluate_fen_batch(
         )
 
     evaluator.reconfigure(dict(weights), clear_hash=clear_hash)
+
+    weight_vals = [int(v) for k, v in weights.items() if k.startswith("Weight_")]
+    if normalize_by_weight_scale and weight_vals:
+        weight_scale = max(0.40, (sum(weight_vals) / len(weight_vals)) / 100.0)
+    else:
+        weight_scale = 1.0
 
     # Checkpoint strictly < 25% when early_stop_enabled and total >= 5
     checkpoint_idx = max(1, int(total * checkpoint_fraction))
@@ -267,7 +278,7 @@ def evaluate_fen_batch(
             missing_pv_penalty_cp=missing_pv_penalty_cp,
             check_top3=check_top3,
         )
-        gap_sum += gap
+        gap_sum += gap / weight_scale
         evaluated += 1
         if is_top1:
             top1_hits += 1
@@ -379,8 +390,10 @@ def _tuner_worker_entry(
                     )
                 )
 
-            # Never early-stop Trial #0 (baseline all-100 reference)
-            best_loss = None if trial.number == 0 else _get_best_completed_loss(study)
+            # Never early-stop Trial #0 (baseline all-100) or Trial #1 (optional EAS warm-start prior)
+            has_warm = bool(cfg.warm_start_weights)
+            is_protected_trial = trial.number == 0 or (has_warm and trial.number == 1)
+            best_loss = None if is_protected_trial else _get_best_completed_loss(study)
 
             summary = evaluate_fen_batch(
                 evaluator=mgr,
@@ -388,7 +401,7 @@ def _tuner_worker_entry(
                 weights=weights,
                 depth=cfg.search_depth,
                 best_loss_so_far=best_loss,
-                early_stop_enabled=cfg.early_stop_enabled and trial.number != 0,
+                early_stop_enabled=cfg.early_stop_enabled and not is_protected_trial,
                 checkpoint_fraction=cfg.early_stop_checkpoint_fraction,
                 early_stop_threshold=cfg.early_stop_threshold,
                 early_stop_min_margin_cp=cfg.early_stop_min_margin_cp,
@@ -397,6 +410,7 @@ def _tuner_worker_entry(
                 missing_pv_penalty_cp=cfg.missing_pv_penalty_cp,
                 check_top3=False,
                 clear_hash=True,
+                normalize_by_weight_scale=cfg.normalize_by_weight_scale,
             )
 
             attrs = sanitize_user_attrs(
@@ -468,6 +482,14 @@ def run_tuning(
     )
     if len(study.trials) == 0:
         study.enqueue_trial(baseline_weights)
+        if config.warm_start_weights and config.n_trials >= 2:
+            prior = {}
+            for name in weight_names:
+                raw_w = int(config.warm_start_weights.get(name, 100))
+                clamped_w = max(config.weight_min, min(config.weight_max, raw_w))
+                prior[name] = clamped_w
+            if prior != baseline_weights:
+                study.enqueue_trial(prior)
     del study, queue, storage
     gc.collect()
 
@@ -586,6 +608,7 @@ def run_tuning(
                 missing_pv_penalty_cp=config.missing_pv_penalty_cp,
                 check_top3=True,
                 clear_hash=True,
+                normalize_by_weight_scale=config.normalize_by_weight_scale,
             )
             best_holdout = evaluate_fen_batch(
                 evaluator=mgr,
@@ -597,6 +620,7 @@ def run_tuning(
                 missing_pv_penalty_cp=config.missing_pv_penalty_cp,
                 check_top3=True,
                 clear_hash=True,
+                normalize_by_weight_scale=config.normalize_by_weight_scale,
             )
 
     result = TuningResult(

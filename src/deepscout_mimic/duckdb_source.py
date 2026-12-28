@@ -2,6 +2,7 @@
 
 from collections import defaultdict
 import io
+import math
 from pathlib import Path
 import random
 import re
@@ -57,7 +58,10 @@ class GameRecord(BaseModel):
 
 
 class EASStyleVector(BaseModel):
-    """Zero-engine EAS-style player profile vector."""
+    """
+    Zero-engine behavioral fingerprint combining Stefan-style pure EAS with
+    three orthogonal style axes and sample-size/consistency confidence.
+    """
 
     player_name: str
     games_analyzed: int
@@ -71,38 +75,82 @@ class EASStyleVector(BaseModel):
     bad_draws: int
     avg_win_length: Optional[float] = None
     trade_rate: float = 0.0
+    equal_trade_rate: float = 0.0
     sac_rate_per_game: float = 0.0
     short_win_rate: float = 0.0
+    # Pure Stefan-style outcome + material-sacrifice score (0..100, uncontaminated by trade_rate)
     eas_score: float = 50.0
+    # Orthogonal zero-engine behavioral axes (0..100, 50 = neutral) + confidence (0..1)
+    sac_appetite: float = 50.0
+    positional_pressure: float = 50.0
+    trade_appetite: float = 50.0
+    sample_confidence: float = 0.0
+
+    def _damped_axes(self) -> Tuple[float, float, float]:
+        """Return confidence-damped [-1.0, +1.0] deltas for (sac, positional, trade)."""
+        conf = max(0.10, min(1.0, self.sample_confidence)) if self.games_analyzed > 0 else 0.0
+        d_sac = max(-1.0, min(1.0, conf * (self.sac_appetite - 50.0) / 50.0))
+        d_pos = max(-1.0, min(1.0, conf * (self.positional_pressure - 50.0) / 50.0))
+        d_trd = max(-1.0, min(1.0, conf * (self.trade_appetite - 50.0) / 50.0))
+        return d_sac, d_pos, d_trd
+
+    def suggested_mimic_weights(
+        self,
+        weight_min: int = 40,
+        weight_max: int = 170,
+        step: int = 5,
+    ) -> Dict[str, int]:
+        """
+        Mode 1 helper: map the 3 confidence-damped behavioral axes into a Trial #1
+        warm-start Weight_* prior (snapped to step so it matches Rustuna's grid).
+        """
+        d_sac, d_pos, d_trd = self._damped_axes()
+
+        def _snap(val: float) -> int:
+            snapped = int(round(val / max(1, step)) * max(1, step))
+            return int(max(weight_min, min(weight_max, snapped)))
+
+        return {
+            "Weight_Pawns": _snap(100 - 20 * d_sac + 15 * d_trd + 5 * d_pos),
+            "Weight_Mobility": _snap(100 + 30 * d_pos + 15 * d_sac - 10 * d_trd),
+            "Weight_Space": _snap(100 + 35 * d_pos - 10 * d_trd),
+            "Weight_Threats": _snap(100 + 30 * d_sac + 20 * d_pos - 10 * d_trd),
+            "Weight_Passed": _snap(100 + 20 * d_pos + 10 * d_trd),
+            "Weight_Initiative": _snap(100 + 30 * d_pos + 20 * d_sac - 15 * d_trd),
+            "Weight_KingAttack": _snap(100 + 40 * d_sac + 20 * d_pos - 15 * d_trd),
+            "Weight_KingDefense": _snap(100 - 25 * d_sac + 20 * d_trd),
+            "Weight_Knights": _snap(100 + 15 * d_trd - 10 * d_pos),
+            "Weight_Bishops": _snap(100 + 20 * d_pos + 10 * d_sac - 10 * d_trd),
+            "Weight_Trades": _snap(100 + 45 * d_trd - 25 * d_sac - 10 * d_pos),
+        }
 
     def suggested_anti_weights(self) -> Dict[str, int]:
         """
-        Mode 4 helper: invert the target player's EAS aggressiveness vector into
-        neutralizing SF_classical Weight_* + Contempt settings.
+        Mode 4 helper: multi-axis behavioral inversion damped by sample_confidence.
 
-        High-EAS attacker (> 55) -> prophylactic grinder (high KingDefense, Pawns, Trades).
-        Low-EAS grinder (< 45) -> sharp attacking challenger (high KingAttack, Mobility, Initiative).
+        - High sac_appetite -> fortify KingDefense, simplify (Trades up), lower KingAttack.
+        - High positional_pressure -> resilient Pawns & Knights blockade, curb Space overreach.
+        - High trade_appetite (simplifier) -> refuse trades (Trades down), raise Initiative & KingAttack.
         """
-        # delta in [-1.0, +1.0]: positive = target is aggressive; negative = target is solid/prophylactic
-        delta = max(-1.0, min(1.0, (self.eas_score - 50.0) / 50.0))
+        d_sac, d_pos, d_trd = self._damped_axes()
 
         def _clamp(val: float, lo: int = 40, hi: int = 165) -> int:
             return int(max(lo, min(hi, round(val))))
 
         return {
-            "Weight_Pawns": _clamp(100 + 35 * delta),
-            "Weight_Mobility": _clamp(100 - 30 * delta),
-            "Weight_Space": _clamp(100 + 15 * delta),
-            "Weight_Threats": _clamp(100 - 25 * delta),
-            "Weight_Passed": _clamp(100 + 20 * delta),
-            "Weight_Initiative": _clamp(100 - 35 * delta),
-            "Weight_KingAttack": _clamp(100 - 40 * delta),
-            "Weight_KingDefense": _clamp(100 + 45 * delta),
-            "Weight_Knights": _clamp(100 + 15 * delta),
-            "Weight_Bishops": _clamp(100 - 15 * delta),
-            "Weight_Trades": _clamp(100 + 45 * delta),
+            "Weight_Pawns": _clamp(100 + 25 * d_sac + 20 * d_pos - 10 * d_trd),
+            "Weight_Mobility": _clamp(100 - 20 * d_sac - 15 * d_pos + 25 * d_trd),
+            "Weight_Space": _clamp(100 - 15 * d_pos + 25 * d_trd),
+            "Weight_Threats": _clamp(100 - 20 * d_sac + 25 * d_trd),
+            "Weight_Passed": _clamp(100 + 20 * d_sac + 15 * d_pos),
+            "Weight_Initiative": _clamp(100 - 25 * d_sac - 15 * d_pos + 35 * d_trd),
+            "Weight_KingAttack": _clamp(100 - 35 * d_sac - 15 * d_pos + 35 * d_trd),
+            "Weight_KingDefense": _clamp(100 + 40 * d_sac + 25 * d_pos - 15 * d_trd),
+            "Weight_Knights": _clamp(100 + 20 * d_pos + 10 * d_sac - 15 * d_trd),
+            "Weight_Bishops": _clamp(100 - 15 * d_pos + 25 * d_trd),
+            "Weight_Trades": _clamp(100 + 40 * d_sac + 20 * d_pos - 45 * d_trd),
             # SF_classical ucioption.cpp:62 declares Contempt min=-100, max=100
-            "Contempt": int(max(-50, min(50, round(-20 * delta)))),
+            "Contempt": int(max(-50, min(50, round(-18 * d_sac - 10 * d_pos + 22 * d_trd)))),
         }
 
 
@@ -259,6 +307,14 @@ def _non_pawn_material_balance(board: chess.Board, color: chess.Color) -> int:
     """Return non-pawn material sum for color using standard 3/3/5/9 units."""
     total = 0
     for pt in (chess.KNIGHT, chess.BISHOP, chess.ROOK, chess.QUEEN):
+        total += len(board.pieces(pt, color)) * _PIECE_MATERIAL_VALUES[pt]
+    return total
+
+
+def _total_material_balance(board: chess.Board, color: chess.Color) -> int:
+    """Return full material sum (including pawns) for color using 1/3/3/5/9 units."""
+    total = 0
+    for pt in (chess.PAWN, chess.KNIGHT, chess.BISHOP, chess.ROOK, chess.QUEEN):
         total += len(board.pieces(pt, color)) * _PIECE_MATERIAL_VALUES[pt]
     return total
 
@@ -548,16 +604,24 @@ def load_player_games(
 
 def compute_eas_vector(player_name: str, games: Sequence[GameRecord]) -> EASStyleVector:
     """
-    Zero-engine pass computing a player's EAS-style aggressiveness & liquidation vector.
-
-    Tracks: total sacrifices, early sacrifices (<= move 39), short wins (<= 49 moves),
-    bad draws, average win length, and middlegame piece-trade rate.
+    Zero-engine single-pass behavioral fingerprint:
+    - Pure Stefan-style eas_score (outcome + material sacrifices, uncontaminated by trade_rate).
+    - Three orthogonal style axes: sac_appetite, positional_pressure, trade_appetite (equal-material).
+    - sample_confidence combining game-count saturation and cross-game behavioral consistency.
     """
     wins = draws = losses = valid_result_games = 0
-    total_sacs = early_sacs = short_wins = bad_draws = 0
+    total_sacs = early_sacs = short_wins = bad_draws = gambit_events = 0
     win_lengths: List[int] = []
     middlegame_player_moves = 0
     middlegame_trades = 0
+    equal_mg_player_moves = 0
+    equal_mg_trades = 0
+
+    pressure_moves_total = 0
+    pawn_storm_pushes = 0
+    enemy_camp_incursions = 0
+    checks_delivered = 0
+    per_game_pressure_rates: List[float] = []
 
     for rec in games:
         full_moves = (rec.ply_count + 1) // 2
@@ -592,13 +656,20 @@ def compute_eas_vector(player_name: str, games: Sequence[GameRecord]) -> EASStyl
         player_col = chess.WHITE if rec.player_color == "white" else chess.BLACK
         opp_col = not player_col
 
-        # Track non-pawn material diff (player - opp) per ply to detect genuine sacrifices
         mat_diffs: List[int] = [
             _non_pawn_material_balance(board, player_col)
             - _non_pawn_material_balance(board, opp_col)
         ]
-        player_move_plies: List[Tuple[int, int]] = []  # (ply_idx_after_move, fullmove_number)
+        full_mat_diffs: List[int] = [
+            _total_material_balance(board, player_col)
+            - _total_material_balance(board, opp_col)
+        ]
+        player_move_plies: List[Tuple[int, int]] = []
         pending_player_piece_capture = False
+        pending_capture_was_equal = False
+
+        game_p_moves = 0
+        game_p_actions = 0
 
         for move_uci in rec.moves_uci:
             move = chess.Move.from_uci(move_uci)
@@ -615,63 +686,164 @@ def compute_eas_vector(player_name: str, games: Sequence[GameRecord]) -> EASStyl
                 and moving_piece is not None
                 and moving_piece.piece_type != chess.PAWN
             )
+            current_np_diff = mat_diffs[-1]
+
+            # Positional pressure tracking across opening-to-middlegame transition (moves 6..32)
+            if is_player_turn and 6 <= fullmove <= 32 and moving_piece is not None:
+                pressure_moves_total += 1
+                game_p_moves += 1
+                to_rank_rel = (
+                    chess.square_rank(move.to_square)
+                    if player_col == chess.WHITE
+                    else 7 - chess.square_rank(move.to_square)
+                )
+                from_rank_rel = (
+                    chess.square_rank(move.from_square)
+                    if player_col == chess.WHITE
+                    else 7 - chess.square_rank(move.from_square)
+                )
+                action_hit = False
+                if moving_piece.piece_type == chess.PAWN and to_rank_rel >= 3 and to_rank_rel > from_rank_rel:
+                    pawn_storm_pushes += 1
+                    action_hit = True
+                elif (
+                    moving_piece.piece_type not in (chess.PAWN, chess.KING)
+                    and to_rank_rel >= 4
+                    and from_rank_rel < 4
+                ):
+                    enemy_camp_incursions += 1
+                    action_hit = True
+
+                gives_chk = board.gives_check(move)
+                if gives_chk:
+                    checks_delivered += 1
+                    action_hit = True
+                if action_hit:
+                    game_p_actions += 1
 
             if is_player_turn:
                 pending_player_piece_capture = False
+                pending_capture_was_equal = False
                 if 10 <= fullmove <= 35:
                     middlegame_player_moves += 1
+                    is_equal_mat = abs(current_np_diff) <= 1
+                    if is_equal_mat:
+                        equal_mg_player_moves += 1
                     if is_non_pawn_capture:
                         pending_player_piece_capture = True
+                        pending_capture_was_equal = is_equal_mat
             else:
-                # True reciprocal trade: opponent captures a non-pawn piece in immediate reply
-                if pending_player_piece_capture and captured_piece is not None and captured_piece.piece_type != chess.PAWN:
+                if (
+                    pending_player_piece_capture
+                    and captured_piece is not None
+                    and captured_piece.piece_type != chess.PAWN
+                ):
                     middlegame_trades += 1
+                    if pending_capture_was_equal:
+                        equal_mg_trades += 1
                 pending_player_piece_capture = False
+                pending_capture_was_equal = False
 
             board.push(move)
-            diff_after = (
+            mat_diffs.append(
                 _non_pawn_material_balance(board, player_col)
                 - _non_pawn_material_balance(board, opp_col)
             )
-            mat_diffs.append(diff_after)
+            full_mat_diffs.append(
+                _total_material_balance(board, player_col)
+                - _total_material_balance(board, opp_col)
+            )
             if is_player_turn:
                 player_move_plies.append((len(mat_diffs) - 1, fullmove))
 
-        # Zero-engine EAS sacrifice heuristic: only count non-pawn sacrifices in non-lost
-        # games (win or draw) so uncompensated piece blunders in lost games do not inflate EAS.
+        if game_p_moves >= 4:
+            per_game_pressure_rates.append(game_p_actions / game_p_moves)
+
+        # Zero-engine EAS sacrifice & pawn-gambit heuristics: outcome-gated to non-lost games
         if rec.player_score in (1.0, 0.5):
             last_sac_ply = -10
+            last_gambit_ply = -10
             for ply_idx, fullmove in player_move_plies:
-                if ply_idx - last_sac_ply < 6:
+                if ply_idx + 4 >= len(mat_diffs):
                     continue
-                baseline = mat_diffs[ply_idx - 1]
-                if ply_idx + 4 < len(mat_diffs):
-                    after_reply = mat_diffs[ply_idx + 1]
-                    after_followup = mat_diffs[ply_idx + 4]
-                    if (baseline - after_reply) >= 2 and (baseline - after_followup) >= 2:
+                if ply_idx - last_sac_ply >= 6:
+                    baseline = mat_diffs[ply_idx - 1]
+                    if (baseline - mat_diffs[ply_idx + 1]) >= 2 and (baseline - mat_diffs[ply_idx + 4]) >= 2:
                         total_sacs += 1
                         if fullmove <= 39:
                             early_sacs += 1
                         last_sac_ply = ply_idx
+                        last_gambit_ply = ply_idx
+                        continue
+                if fullmove <= 30 and ply_idx - last_gambit_ply >= 8:
+                    f_base = full_mat_diffs[ply_idx - 1]
+                    if (f_base - full_mat_diffs[ply_idx + 1]) >= 1 and (f_base - full_mat_diffs[ply_idx + 4]) >= 1:
+                        gambit_events += 1
+                        last_gambit_ply = ply_idx
 
     n_games = len(games)
     sac_rate = (total_sacs / n_games) if n_games > 0 else 0.0
+    early_sac_rate = (early_sacs / n_games) if n_games > 0 else 0.0
+    gambit_rate = (gambit_events / n_games) if n_games > 0 else 0.0
     short_win_rate = (short_wins / wins) if wins > 0 else 0.0
     bad_draw_rate = (bad_draws / valid_result_games) if valid_result_games > 0 else 0.0
+    decisive_rate = ((wins + losses) / valid_result_games) if valid_result_games > 0 else 0.5
     trade_rate = (
         middlegame_trades / middlegame_player_moves if middlegame_player_moves > 0 else 0.0
     )
+    equal_trade_rate = (
+        equal_mg_trades / equal_mg_player_moves if equal_mg_player_moves > 0 else trade_rate
+    )
     avg_win_len = (sum(win_lengths) / len(win_lengths)) if win_lengths else None
 
-    # Calibrated 0..100 aggressiveness composite (50 = balanced baseline)
+    # 1. Pure Stefan-style EAS (outcome + material sacrifices; uncontaminated by trade_rate)
     raw_eas = (
         50.0
-        + min(30.0, sac_rate * 40.0)
-        + (short_win_rate - 0.5) * 20.0
+        + min(28.0, sac_rate * 34.0)
+        + min(12.0, early_sac_rate * 16.0)
+        + (short_win_rate - 0.50) * 20.0
         - bad_draw_rate * 25.0
-        - (trade_rate - 0.12) * 80.0
     )
     eas_score = round(max(0.0, min(100.0, raw_eas)), 2)
+
+    # 2. Orthogonal Axis A: sac_appetite (material-risk & pawn-gambit propensity)
+    raw_sac_app = 38.0 + min(42.0, sac_rate * 45.0) + min(20.0, gambit_rate * 28.0)
+    sac_appetite = round(max(0.0, min(100.0, raw_sac_app)), 2)
+
+    # 3. Orthogonal Axis B: positional_pressure (aggression without hanging pieces)
+    if pressure_moves_total > 0:
+        storm_r = pawn_storm_pushes / pressure_moves_total
+        incur_r = enemy_camp_incursions / pressure_moves_total
+        check_r = checks_delivered / pressure_moves_total
+    else:
+        storm_r, incur_r, check_r = 0.145, 0.145, 0.055
+
+    raw_pos_press = (
+        50.0
+        + (storm_r - 0.145) * 140.0
+        + (incur_r - 0.145) * 145.0
+        + (check_r - 0.055) * 170.0
+        + (decisive_rate - 0.65) * 28.0
+        + (short_win_rate - 0.50) * 14.0
+    )
+    positional_pressure = round(max(0.0, min(100.0, raw_pos_press)), 2)
+
+    # 4. Orthogonal Axis C: trade_appetite (equal-material middlegame trade selectivity)
+    raw_trade_app = 50.0 + (equal_trade_rate - 0.060) * 550.0
+    trade_appetite = round(max(0.0, min(100.0, raw_trade_app)), 2)
+
+    # 5. Sample & consistency confidence (0..1)
+    if n_games == 0:
+        sample_confidence = 0.0
+    else:
+        size_conf = n_games / (n_games + 18.0)
+        if len(per_game_pressure_rates) >= 2:
+            mean_p = sum(per_game_pressure_rates) / len(per_game_pressure_rates)
+            var_p = sum((x - mean_p) ** 2 for x in per_game_pressure_rates) / len(per_game_pressure_rates)
+            stability = 1.0 / (1.0 + 3.0 * math.sqrt(var_p))
+        else:
+            stability = 0.5
+        sample_confidence = round(min(1.0, size_conf * (0.65 + 0.35 * stability)), 4)
 
     return EASStyleVector(
         player_name=player_name,
@@ -686,9 +858,14 @@ def compute_eas_vector(player_name: str, games: Sequence[GameRecord]) -> EASStyl
         bad_draws=bad_draws,
         avg_win_length=round(avg_win_len, 2) if avg_win_len is not None else None,
         trade_rate=round(trade_rate, 4),
+        equal_trade_rate=round(equal_trade_rate, 4),
         sac_rate_per_game=round(sac_rate, 4),
         short_win_rate=round(short_win_rate, 4),
         eas_score=eas_score,
+        sac_appetite=sac_appetite,
+        positional_pressure=positional_pressure,
+        trade_appetite=trade_appetite,
+        sample_confidence=sample_confidence,
     )
 
 

@@ -83,6 +83,7 @@ def run_mode1_player_emulator(
     target_elo: Optional[int] = None,
     weight_names: Optional[List[str]] = None,
     use_engine_ambiguity_filter: bool = False,
+    use_eas_warm_start: bool = True,
     allow_single_game_split: bool = False,
     seed: int = 42,
     on_event: Optional[Callable[[Dict[str, Any]], None]] = None,
@@ -125,6 +126,7 @@ def run_mode1_player_emulator(
         raise ValueError(f"No eligible middlegame FENs extracted for '{player_name}'")
 
     resolved_study = study_name or f"mimic_{player_name.strip().lower().replace(' ', '_')}"
+    warm_prior = eas.suggested_mimic_weights() if use_eas_warm_start else None
     tuner_cfg = TunerConfig(
         engine_path=Path(engine_path),
         study_name=resolved_study,
@@ -133,6 +135,7 @@ def run_mode1_player_emulator(
         n_workers=n_workers,
         search_depth=search_depth,
         weight_names=weight_names,
+        warm_start_weights=warm_prior,
         seed=seed,
     )
 
@@ -442,12 +445,18 @@ def run_mode4_anti_emulator(
     inverted_all = eas.suggested_anti_weights()
     contempt = inverted_all.pop("Contempt", None)
 
-    archetype = (
-        "Prophylactic Grinder"
-        if eas.eas_score >= 55.0
-        else ("Sharp Attacking Challenger" if eas.eas_score <= 45.0 else "Balanced Counter-Puncher")
+    if eas.sac_appetite >= 55.0 or eas.positional_pressure >= 58.0:
+        archetype = "Prophylactic Grinder"
+    elif eas.trade_appetite >= 56.0 or eas.positional_pressure <= 45.0:
+        archetype = "Sharp Attacking Challenger"
+    else:
+        archetype = "Balanced Counter-Puncher"
+    style_desc = (
+        f"Anti-{player_name} {archetype} "
+        f"(EAS={eas.eas_score:.1f}, sac={eas.sac_appetite:.0f}, "
+        f"press={eas.positional_pressure:.0f}, trade={eas.trade_appetite:.0f}, "
+        f"conf={eas.sample_confidence:.2f})"
     )
-    style_desc = f"Anti-{player_name} {archetype} (target EAS={eas.eas_score:.1f})"
 
     profile = build_custom_engine_profile(
         player_name=player_name,

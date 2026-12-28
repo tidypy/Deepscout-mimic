@@ -168,3 +168,68 @@ def test_mode2_and_mode3_repertoire_books_and_cli_subprocess(tmp_path: Path) -> 
     with chess.polyglot.open_reader(bin3) as reader:
         counter_moves = {e.move.uci() for e in reader.find_all(chess.Board())}
         assert "d2d4" in counter_moves
+
+
+def test_three_axis_eas_confidence_damping_and_warm_start_prior() -> None:
+    """3-axis EAS fingerprint separates simplifiers from sacrificial attackers and damps low-sample noise."""
+    from deepscout_mimic.duckdb_source import EASStyleVector
+
+    simplifier = EASStyleVector(
+        player_name="Simplifier",
+        games_analyzed=80,
+        games_with_valid_result=80,
+        wins=30,
+        draws=40,
+        losses=10,
+        total_sacs=0,
+        early_sacs=0,
+        short_wins=4,
+        bad_draws=2,
+        trade_rate=0.10,
+        equal_trade_rate=0.10,
+        eas_score=40.0,
+        sac_appetite=38.0,
+        positional_pressure=46.0,
+        trade_appetite=74.0,
+        sample_confidence=0.80,
+    )
+    attacker = EASStyleVector(
+        player_name="Attacker",
+        games_analyzed=80,
+        games_with_valid_result=80,
+        wins=50,
+        draws=10,
+        losses=20,
+        total_sacs=35,
+        early_sacs=30,
+        short_wins=42,
+        bad_draws=0,
+        trade_rate=0.05,
+        equal_trade_rate=0.04,
+        eas_score=78.0,
+        sac_appetite=76.0,
+        positional_pressure=80.0,
+        trade_appetite=39.0,
+        sample_confidence=0.80,
+    )
+    low_conf_attacker = attacker.model_copy(update={"games_analyzed": 3, "sample_confidence": 0.14})
+
+    anti_simp = simplifier.suggested_anti_weights()
+    anti_att = attacker.suggested_anti_weights()
+    anti_low = low_conf_attacker.suggested_anti_weights()
+
+    # Against a simplifier, Mode 4 refuses trades (< 100) and attacks; against an attacker, Mode 4 simplifies (> 100) and defends
+    assert anti_simp["Weight_Trades"] < 95
+    assert anti_simp["Weight_KingAttack"] > 105
+    assert anti_att["Weight_Trades"] > 110
+    assert anti_att["Weight_KingDefense"] > 115
+
+    # Low sample confidence shrinks extreme weights back toward neutral 100
+    assert abs(anti_low["Weight_KingDefense"] - 100) < abs(anti_att["Weight_KingDefense"] - 100)
+
+    # Mimic priors move in the opposite direction of anti-weights
+    mimic_simp = simplifier.suggested_mimic_weights()
+    mimic_att = attacker.suggested_mimic_weights()
+    assert mimic_simp["Weight_Trades"] > 105
+    assert mimic_att["Weight_KingAttack"] > 115
+    assert all(w % 5 == 0 for w in mimic_att.values())

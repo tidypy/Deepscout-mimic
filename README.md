@@ -39,10 +39,11 @@ For human sparring (< 2850 Elo), NNUE strength is counterproductive because neur
 2. **DuckDB Read-Only Data Layer (`src/deepscout_mimic/duckdb_source.py`):**
    * Attaches copied DeepScout `.sqlite`/`.lcdb` fixtures via `ATTACH '...' AS db (TYPE SQLITE, READ_ONLY)` inside `try/finally: con.close()` (with a PGN fallback loader).
    * Filters strictly on SQL metadata (`LOWER(TRIM(...))`, parenthesized `OR`, optional `GameQuality.DERIVED_TIER` join by `GAME_ID` UUID4), decoding `pgn`, raw `bytes` `_DATA_`, `XPV`, and `[SetUp "1"]`/`[FEN "..."]` on-demand in Python.
+   * Computes a clean Stefan-style `eas_score` alongside three orthogonal zero-engine behavioral axes (`sac_appetite`, `positional_pressure`, and equal-material `trade_appetite`) plus `sample_confidence` (`0..1`, combining sample size and cross-game consistency) to drive multi-axis Mode 4 counter-profiles and Mode 1 Trial #1 warm-start priors.
    * Performs a game-grouped train/holdout split (`game_id`-disjoint by default) to prevent train/holdout leakage.
 3. **Rustuna Multiprocess Tuner (`src/deepscout_mimic/tuner.py`):**
-   * Coordinates parallel Windows `spawn` workers (`logical_cpus - 2`, `Threads = 1` per worker) over `SQLite3TrialQueue` + `JournalFileStorage`, pre-enqueuing Trial #0 (`all Weight_* = 100`) before spawning.
-   * Enforces manual early-stopping at `< 25%` of training FENs (never pruning Trial #0) and strict RFC 8259 JSON finiteness (`±10000` cp mate clamp, finite missing-score penalties, `math.isfinite()` guards).
+   * Coordinates parallel Windows `spawn` workers (`logical_cpus - 2`, `Threads = 1` per worker) over `SQLite3TrialQueue` + `JournalFileStorage`, pre-enqueuing Trial #0 (`all Weight_* = 100`) and optional Trial #1 (`EASStyleVector.suggested_mimic_weights()`) before spawning.
+   * Uses scale-invariant Centipawn Gap Loss (`gap / (mean(Weight_*) / 100)`) so the optimizer cannot cheat by deflating all positional weights toward minimum bounds, enforces manual early-stopping at `< 25%` of training FENs, and guarantees strict RFC 8259 JSON finiteness (`±10000` cp mate clamp, finite missing-score penalties, `math.isfinite()` guards).
    * Evaluates holdout Centipawn Gap Loss plus Top-1 / Top-3 move agreement and exports DeepScout `UserData/custom_engines.json`-compatible profiles with `UCI_LimitStrength` + `UCI_Elo` applied *after* style tuning.
 4. **4-Mode CLI & Repertoire Builders (`src/deepscout_mimic/modes.py`, `cli.py`, `polyglot_writer.py`):**
    * Exposes `deepscout-mimic` subcommands (`emulator`, `repertoire`, `anti-repertoire`, `anti-emulator`, `inspect-uci`) with `--json` line output for standalone CLI or DeepScout Tauri/FastAPI sidecar integration.
@@ -58,8 +59,8 @@ flowchart LR
     B --> D["extract_middlegame_fens (Moves 12-32, >=14 pieces, Zobrist dedup)"]
     D --> E["Optional Engine Ambiguity Filter (2-4 moves within 60cp, non-blunder)"]
     E --> F["Game-Grouped Split (Zero game_id Leakage: Train + Holdout)"]
-    F --> G["Coordinator: Enqueue Trial #0 (all Weight_*=100) into SQLite3TrialQueue"]
-    G --> H["Parallel Rustuna Workers (Threads=1, in-place reconfigure + TT.clear)"]
+    F --> G["Coordinator: Enqueue Trial #0 (100s) + Trial #1 (3-Axis EAS Prior)"]
+    G --> H["Parallel Rustuna Workers (Scale-Invariant Gap Loss, reconfigure + TT.clear)"]
     H --> I["Early-Stop Check at <25% FENs + Strict Finite JSON Journal"]
     I --> J["Holdout Eval (Gap cp, Top-1%, Top-3%)"]
     J --> K["Apply Post-Tuning UCI_Elo -> custom_engines.json Profile"]
@@ -92,10 +93,10 @@ flowchart LR
 ```mermaid
 flowchart LR
     A["Copied DeepScout .sqlite or .pgn"] --> B["load_player_games (READ_ONLY)"]
-    B --> C["compute_eas_vector (Sacs, Short Wins, Bad Draws, Reciprocal Trades)"]
-    C --> D["Invert EAS Vector (suggested_anti_weights)"]
-    D --> E["High-EAS Target -> Prophylactic Grinder (High KingDefense, Trades, Pawns)"]
-    D --> F["Low-EAS Target -> Sharp Attacker (High KingAttack, Mobility, Initiative)"]
+    B --> C["compute_eas_vector (Pure EAS + sac_appetite, positional_pressure, trade_appetite, confidence)"]
+    C --> D["Multi-Axis Inversion Damped by sample_confidence"]
+    D --> E["High Sac/Pressure -> Prophylactic Grinder (KingDefense, Trades, Pawns up)"]
+    D --> F["High Trade Simplifier -> Sharp Attacker (Trades down, Initiative & KingAttack up)"]
     E --> G["build_custom_engine_profile (+ Optional UCI_Elo)"]
     F --> G
     G --> H["Export Anti-Player custom_engines.json Profile"]
