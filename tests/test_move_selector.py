@@ -195,3 +195,69 @@ def test_live_select_move_cli_and_mode3_tricky_repertoire(tmp_path: Path) -> Non
     assert rep.book_entries_written > 0
     assert out_bin.is_file() and out_pgn.is_file()
     assert "engine_tricky=" in out_pgn.read_text(encoding="utf-8")
+
+
+def test_solid_prefers_fortress_castle_and_endgame_prefers_queen_trade() -> None:
+    """Solid prefers king safety/low-volatility; Endgame Sorcery prefers Queen trade into endgame."""
+    # Position where White can castle (e1g1, king_safety_castle) OR trade Queens (d1d8, queen_trade) OR push a sharp move (g2g4)
+    fen = "r2qk2r/ppp2ppp/2n2n2/3p4/3P4/2N2N2/PPP2PPP/R2QK2R w KQkq - 0 8"
+    board = chess.Board(fen)
+    m_sharp = chess.Move.from_uci("g2g4")
+    m_castle = chess.Move.from_uci("e1g1")
+    m_qtrade = chess.Move.from_uci("d1d2")  # placeholder; use a legal queen-trade FEN for endgame check
+
+    b_sharp = board.copy(); b_sharp.push(m_sharp)
+    b_castle = board.copy(); b_castle.push(m_castle)
+
+    def _k(b: chess.Board) -> str:
+        return " ".join(b.fen().split(" ")[:4])
+
+    solid_script = {
+        _k(board): [
+            AnalysisResult(move=m_sharp, pv=[m_sharp], score_cp=30, score_mate=None, depth=10),
+            AnalysisResult(move=m_castle, pv=[m_castle], score_cp=20, score_mate=None, depth=10),
+        ],
+        # Sharp g4 has volatile 220 cp reply gap
+        _k(b_sharp): [
+            AnalysisResult(move=chess.Move.from_uci("f6g4"), pv=[chess.Move.from_uci("f6g4")], score_cp=-30, score_mate=None, depth=6),
+            AnalysisResult(move=chess.Move.from_uci("h7h6"), pv=[chess.Move.from_uci("h7h6")], score_cp=-250, score_mate=None, depth=6),
+        ],
+        # Solid O-O is calm (10 cp reply gap) + king_safety_castle motif
+        _k(b_castle): [
+            AnalysisResult(move=chess.Move.from_uci("e8g8"), pv=[chess.Move.from_uci("e8g8")], score_cp=-20, score_mate=None, depth=6),
+            AnalysisResult(move=chess.Move.from_uci("d8d6"), pv=[chess.Move.from_uci("d8d6")], score_cp=-30, score_mate=None, depth=6),
+        ],
+    }
+
+    sel_solid = select_styled_move(_ScriptedAnalyzer(solid_script), board, style="solid")
+    assert sel_solid.selected_move_uci == "e1g1"
+    assert sel_solid.selected_tag == "solid"
+    assert "king_safety_castle" in sel_solid.motifs
+
+    # Endgame Sorcery: Queens face each other on d-file (d1xd8 is legal queen_trade!)
+    eg_fen = "r2qk2r/ppp2ppp/2n2n2/8/8/2N2N2/PPP2PPP/R2QK2R w KQkq - 0 10"
+    eg_board = chess.Board(eg_fen)
+    m_keep_q = chess.Move.from_uci("d1e2")
+    m_trade_q = chess.Move.from_uci("d1d8")
+    b_keep = eg_board.copy(); b_keep.push(m_keep_q)
+    b_trade = eg_board.copy(); b_trade.push(m_trade_q)
+
+    eg_script = {
+        _k(eg_board): [
+            AnalysisResult(move=m_keep_q, pv=[m_keep_q], score_cp=25, score_mate=None, depth=10),
+            AnalysisResult(move=m_trade_q, pv=[m_trade_q, chess.Move.from_uci("a8d8")], score_cp=15, score_mate=None, depth=10),
+        ],
+        _k(b_keep): [
+            AnalysisResult(move=chess.Move.from_uci("d8e7"), pv=[chess.Move.from_uci("d8e7")], score_cp=-25, score_mate=None, depth=6),
+            AnalysisResult(move=chess.Move.from_uci("e8g8"), pv=[chess.Move.from_uci("e8g8")], score_cp=-30, score_mate=None, depth=6),
+        ],
+        _k(b_trade): [
+            AnalysisResult(move=chess.Move.from_uci("a8d8"), pv=[chess.Move.from_uci("a8d8")], score_cp=-15, score_mate=None, depth=6),
+            AnalysisResult(move=chess.Move.from_uci("e8d8"), pv=[chess.Move.from_uci("e8d8")], score_cp=-65, score_mate=None, depth=6),
+        ],
+    }
+
+    sel_eg = select_styled_move(_ScriptedAnalyzer(eg_script), eg_board, style="endgame")
+    assert sel_eg.selected_move_uci == "d1d8"
+    assert sel_eg.selected_tag == "endgame"
+    assert "queen_trade" in sel_eg.motifs

@@ -394,7 +394,7 @@ def run_mode3_anti_repertoire(
                 )
                 eng_move = chess.Move.from_uci(sel.selected_move_uci)
                 if eng_move in board.legal_moves:
-                    boost = 1.25 if sel.selected_tag in ("!?", "!!") else 0.5
+                    boost = 1.25 if sel.selected_tag in ("!?", "!!", "solid", "endgame") else 0.5
                     writer.add_entry(board, eng_move, weight=max(50, int(anti_weight * boost)))
                     tag_str = f" {sel.selected_tag}" if sel.selected_tag else ""
                     gap_str = f" reply_gap={sel.reply_gap_cp}cp" if sel.reply_gap_cp > 0 else ""

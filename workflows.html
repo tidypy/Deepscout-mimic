@@ -375,8 +375,8 @@
     </div>
     <div class="tags">
       <span class="tag">SF_classical 9587eee (4,746,616 bench nodes)</span>
-      <span class="tag">20/20 pytest passing</span>
-      <span class="tag">3-Axis EAS + Tricky/Brilliant Selector</span>
+      <span class="tag">21/21 pytest passing</span>
+      <span class="tag">3-Axis EAS + 4-Style MoveSelector</span>
     </div>
   </header>
 
@@ -610,12 +610,12 @@
             checks: ["Opponent-turn perspective", "Filters target win_rate <= max_target_win_rate"]
           },
           {
-            title: "Optional Live Engine Reinforcement (Normal / Tricky !? / Brilliant !!)",
-            sub: "MultiPV=4 + depth-6 MultiPV=2 reply-fragility & tactical motif scoring",
+            title: "Optional Live Engine Reinforcement (Normal / Tricky / Brilliant / Solid / Endgame)",
+            sub: "MultiPV=4 + depth-6 MultiPV=2 reply-fragility & tactical/endgame motif scoring",
             module: "move_selector.py :: select_styled_move()",
             badge: "MoveSelector",
-            desc: "When --engine is supplied, runs MultiPV=4 on weak tabiyas with style='normal' (top move), 'tricky' (!? largest narrow-defense opponent reply gap within Elo-scaled concession budget, rejecting <= -350 cp blunders), or 'brilliant' (!! sound sacrifices <= 20 cp loss).",
-            io: "Weak TabiyaStats + UCI engine → Styled counter moves (!? / !!) + reply_gap & motif PGN notes",
+            desc: "When --engine is supplied, runs MultiPV=4 on weak tabiyas with style='normal' (top move), 'tricky' (!? narrow-defense traps), 'brilliant' (!! sound sacrifices <= 20 cp), 'solid' (uber-defensive low-volatility fortress & castling), or 'endgame' (Queen trades, passed pawns, active king sorcery).",
+            io: "Weak TabiyaStats + UCI engine → Styled counter moves + reply_gap & motif PGN notes",
             checks: ["Works on SF_classical HCE or NNUE", "Rejects <= -350 cp blunders", "Real uciok + ping() handshake"]
           },
           {

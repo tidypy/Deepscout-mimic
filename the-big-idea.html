@@ -178,7 +178,7 @@
       <span class="pill">Style First, Strength Second</span>
       <span class="pill">11 Classical Dials</span>
       <span class="pill">4 Sparring Modes</span>
-      <span class="pill">Any-Engine Tricky &amp; Brilliant Layer</span>
+      <span class="pill">Any-Engine 4-Style Selector (Tricky, Brilliant, Solid, Endgame)</span>
       <span class="pill">100% Read-Only DB Safe</span>
     </div>
   </header>
@@ -320,13 +320,13 @@
     </section>
 
     <section class="card">
-      <h2><span class="dot" style="background: var(--amber);"></span>Feature 5: Any-Engine Tricky (<code>!?</code>) &amp; Brilliant (<code>!!</code>) Repertoires &amp; Sparring</h2>
-      <p class="subtitle"><strong>What the user gets:</strong> Turn <em>any</em> UCI chess engine—our tuned Classical Stockfish, Stockfish 18/19 NNUE, or Dragon by Komodo—into a trap-setting <strong>Trickster</strong> or tournament-prep <strong>Brilliant</strong> move selector and counter-book builder.</p>
+      <h2><span class="dot" style="background: var(--amber);"></span>Feature 5: Any-Engine Style Selector — Tricky, Brilliant, Rock-Solid Fortress &amp; Endgame Sorcery</h2>
+      <p class="subtitle"><strong>What the user gets:</strong> Turn <em>any</em> UCI chess engine—our tuned Classical Stockfish, Stockfish 18/19 NNUE, or Dragon by Komodo—into a trap-setting <strong>Trickster</strong>, tournament-prep <strong>Brilliant</strong> attacker, uber-defensive <strong>Rock-Solid Fortress</strong>, or <strong>Endgame Sorcery</strong> technician.</p>
       <p>Instead of training a special neural network, this layer sits right on top of any engine's top 4 candidate moves (<code>MultiPV = 4</code>) and scores each move in four quick steps:</p>
       <ol class="steps">
         <li><strong>Ask for Top 4 Ideas:</strong> Asks your chosen engine for its 4 best candidate moves (always keeping forced checkmates and automatically throwing out real blunders worse than <code>−350 cp</code>).</li>
-        <li><strong>Spot Tactical Sparks:</strong> Scans the board in less than a millisecond for real human weapons—<strong>forks</strong>, <strong>discovered attacks</strong>, <strong>checks</strong>, <strong>mate threats</strong>, and <strong>material sacrifices</strong>.</li>
-        <li><strong>Test the "Only-Move Trap" (Reply Fragility):</strong> Plays each candidate move on a scratch board and checks the opponent's <strong>best 2 replies</strong>. If Reply #1 saves them and Reply #2 loses huge material, that huge gap means the move is a nasty practical trap.</li>
+        <li><strong>Spot Positional &amp; Tactical Signals:</strong> Scans the board in less than a millisecond for both sharp weapons (<strong>forks</strong>, <strong>discovered attacks</strong>, <strong>checks</strong>, <strong>sacrifices</strong>) and quiet mastery (<strong>castling/king safety</strong>, <strong>Queen &amp; piece trades</strong>, <strong>passed-pawn pushes</strong>, <strong>active endgame kings</strong>).</li>
+        <li><strong>Measure Volatility ("Reply Fragility"):</strong> Plays each candidate move on a scratch board and checks the opponent's <strong>best 2 replies</strong>. A <em>huge gap</em> between Reply #1 and Reply #2 means a nasty practical trap; a <em>tiny gap</em> means calm, rock-solid control with zero counterplay.</li>
         <li><strong>Pick by Style (or Save to Book):</strong>
           <div class="grid-2" style="margin-top: 10px;">
             <div class="mini-card">
@@ -337,11 +337,19 @@
               <h3>Brilliant Mode (<code>!!</code> — Tournament Prep)</h3>
               <p>Only picks a sacrifice when it is <strong>objectively sound</strong> (within <code>20 cp</code> of the best computer move) in a real fight. If no sound bomb exists, it safely plays the best move—never blundering just to look flashy.</p>
             </div>
+            <div class="mini-card">
+              <h3>Solid Mode (<code>solid</code> — Uber-Defensive Fortress)</h3>
+              <p>Flips the trap score upside down: avoids sacrifices, penalizes sharp tactical swings, prioritizes king safety/castling and clean trades, and stays within <code>25 cp</code> of the engine's best move—giving your opponent zero counterplay.</p>
+            </div>
+            <div class="mini-card">
+              <h3>Endgame Mode (<code>endgame</code> — Endgame Sorcery)</h3>
+              <p>Steers straight for technical endgames (Magnus / Capablanca squeeze): aggressively favors Queen trades, piece liquidation, passed-pawn pushes, and active kings while keeping quiet practical pressure on the opponent.</p>
+            </div>
           </div>
         </li>
       </ol>
       <div class="callout">
-        <strong>Two ways to use it:</strong> Plug it into <strong>Mode 3 (Anti-Player Repertoire)</strong> to build a custom <code>.bin</code> + PGN book packed with tricky traps or sound brilliancies aimed at an opponent's weakest openings—or run it live in DeepScout Sparring to practice defending against traps at your exact Elo.
+        <strong>Two ways to use it:</strong> Plug any of these 4 styles into <strong>Mode 3 (Anti-Player Repertoire)</strong> to build a custom <code>.bin</code> + PGN book aimed at an opponent's weakest openings—or run it live in DeepScout Sparring to practice against traps, sound sacrifices, stone-wall defense, or endgame squeezes at your exact Elo.
       </div>
     </section>
 
@@ -371,7 +379,7 @@
         <li><strong>Anti-Player Repertoire:</strong> Scan an opponent's history to uncover their lowest win-rate opening branches and generate an engine-checked counter-playbook.</li>
         <li><strong>Anti-Player Emulator:</strong> Instantly invert an opponent's 3-axis style profile—turning wild attackers against a stone-wall simplifier, or forcing peaceful grinders into sharp tactical fights.</li>
         <li><strong>3-Axis Style Fingerprint &amp; Confidence Meter:</strong> Separate <em>Sacrifice Appetite</em>, <em>Positional Pressure</em>, and <em>Equal-Game Trade Rate</em> at a glance, automatically damped when game counts are small.</li>
-        <li><strong>Any-Engine Tricky (<code>!?</code>) &amp; Brilliant (<code>!!</code>) Layer:</strong> Wrap <em>any</em> UCI engine (Classical HCE or NNUE) with a <code>MultiPV=4</code> + reply-fragility move selector to inject narrow-defense traps or sound sacrifices into sparring and Mode 3 counter-repertoires.</li>
+        <li><strong>Any-Engine 4-Style Move Selector (<code>tricky</code>, <code>brilliant</code>, <code>solid</code>, <code>endgame</code>):</strong> Wrap <em>any</em> UCI engine (Classical HCE or NNUE) with a <code>MultiPV=4</code> + reply-fragility layer to inject narrow-defense traps (<code>!?</code>), sound sacrifices (<code>!!</code>), rock-solid fortresses (<code>solid</code>), or Queen-trading endgame squeezes (<code>endgame</code>) into live sparring and Mode 3 counter-repertoires.</li>
       </ul>
     </section>
   </main>

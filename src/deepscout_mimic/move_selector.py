@@ -1,11 +1,12 @@
-"""MultiPV root move-selection layer for Tricky (!?) and Brilliant (!!) sparring & counter-repertoires.
+"""MultiPV root move-selection layer for Tricky (!?), Brilliant (!!), Solid (Fortress), and Endgame Sorcery.
 
 Works on top of ANY UCI engine (patched SF_classical HCE or Stockfish NNUE) without C++ changes:
 1. Query MultiPV=4 at search depth (default 10).
 2. Filter by style concession budget (keep forced mates; reject losing blunders <= -350 cp).
-3. Score tactical motifs (fork, discovered attack, check, mate threat) and material sacrifices.
+3. Score tactical motifs (fork, discovered attack, check, mate threat), sacrifices,
+   piece/Queen trades, passed-pawn creation/pushes, and King activity.
 4. Probe opponent replies (MultiPV=2 at reply_depth=6) to measure reply fragility
-   (reply_best_cp - reply_second_best_cp: larger gap => narrower defense => trickier trap).
+   (high gap => Tricky !? trap; low gap + trade/safety => Solid Fortress; Queen trade + passed pawn => Endgame Sorcery).
 """
 
 from pathlib import Path
@@ -17,7 +18,7 @@ from pydantic import BaseModel, Field
 from deepscout_mimic.config import Priority
 from deepscout_mimic.engine_manager import AnalysisResult, EngineManager
 
-SelectionStyle = Literal["normal", "tricky", "brilliant"]
+SelectionStyle = Literal["normal", "tricky", "brilliant", "solid", "endgame"]
 
 _PIECE_VALUES: Dict[int, int] = {
     chess.PAWN: 1,
@@ -58,7 +59,7 @@ class MoveCandidate(BaseModel):
     motifs: List[str] = Field(default_factory=list)
     tactical_bonus: float = 0.0
     composite_score: float = 0.0
-    tag: Literal["", "!?", "!!"] = ""
+    tag: Literal["", "!?", "!!", "solid", "endgame"] = ""
 
 
 class MoveSelectionResult(BaseModel):
@@ -68,7 +69,7 @@ class MoveSelectionResult(BaseModel):
     fen: str
     selected_move_uci: str
     selected_move_san: str
-    selected_tag: Literal["", "!?", "!!"] = ""
+    selected_tag: Literal["", "!?", "!!", "solid", "endgame"] = ""
     selected_score_cp: Optional[int] = None
     selected_score_mate: Optional[int] = None
     eval_concession_cp: int = 0
@@ -196,6 +197,49 @@ def _detect_motifs_and_sacrifice(
         motifs.append("sacrifice")
         bonus += 30.0
 
+    # 5. Simplification / fortress / endgame sorcery motifs
+    if captured_piece is not None and moving_piece is not None:
+        if captured_piece.piece_type == chess.QUEEN and moving_piece.piece_type == chess.QUEEN:
+            motifs.append("queen_trade")
+        elif captured_piece.piece_type != chess.PAWN and moving_piece.piece_type != chess.PAWN:
+            motifs.append("piece_trade")
+
+    if board.is_castling(move):
+        motifs.append("king_safety_castle")
+
+    # Passed pawn advance (or advancing a pawn onto 6th/7th rank)
+    if moving_piece is not None and moving_piece.piece_type == chess.PAWN:
+        to_file = chess.square_file(move.to_square)
+        to_rank_rel = (
+            chess.square_rank(move.to_square)
+            if us == chess.WHITE
+            else 7 - chess.square_rank(move.to_square)
+        )
+        enemy_pawns = after.pieces(chess.PAWN, them)
+        blocker_found = False
+        for ep_sq in enemy_pawns:
+            if abs(chess.square_file(ep_sq) - to_file) <= 1:
+                ep_rank_rel = (
+                    chess.square_rank(ep_sq)
+                    if us == chess.WHITE
+                    else 7 - chess.square_rank(ep_sq)
+                )
+                if ep_rank_rel > to_rank_rel:
+                    blocker_found = True
+                    break
+        if not blocker_found and to_rank_rel >= 3:
+            motifs.append("passed_pawn_push")
+
+    # Active king centralization in simplified/endgame positions
+    if moving_piece is not None and moving_piece.piece_type == chess.KING and not board.is_castling(move):
+        non_pawn_total = sum(
+            len(after.pieces(pt, c)) * _PIECE_VALUES[pt]
+            for c in (chess.WHITE, chess.BLACK)
+            for pt in (chess.KNIGHT, chess.BISHOP, chess.ROOK, chess.QUEEN)
+        )
+        if non_pawn_total <= 26:
+            motifs.append("active_king")
+
     return motifs, bonus, is_sacrifice
 
 
@@ -210,6 +254,8 @@ def select_styled_move(
     tricky_max_concession_cp: Optional[int] = None,
     brilliant_max_concession_cp: int = 20,
     brilliant_max_base_eval_cp: int = 600,
+    solid_max_concession_cp: int = 25,
+    endgame_max_concession_cp: int = 35,
     target_elo: Optional[int] = None,
 ) -> MoveSelectionResult:
     """
@@ -256,7 +302,14 @@ def select_styled_move(
         if tricky_max_concession_cp is not None
         else _rating_scaled_tricky_budget(target_elo, default_budget=100)
     )
-    concession_limit = brilliant_max_concession_cp if style == "brilliant" else max_concession
+    if style == "brilliant":
+        concession_limit = brilliant_max_concession_cp
+    elif style == "solid":
+        concession_limit = solid_max_concession_cp
+    elif style == "endgame":
+        concession_limit = endgame_max_concession_cp
+    else:
+        concession_limit = max_concession
 
     # Step 2: Filter candidates by eval concession & blunder floor (keep forced winning mates)
     filtered: List[AnalysisResult] = []
@@ -303,13 +356,13 @@ def select_styled_move(
                 r1 = replies[1].clamped_cp()
                 reply_gap_cp = max(0, min(600, r0 - r1))
 
-        tag: Literal["", "!?", "!!"] = ""
+        tag: Literal["", "!?", "!!", "solid", "endgame"] = ""
         if style == "tricky":
             # Reward large narrow-defense reply gap + tactical motifs, penalize eval concession
             composite = 0.55 * reply_gap_cp + tactical_bonus - 1.2 * concession
             if reply_gap_cp >= 80 or (tactical_bonus >= 30.0 and concession <= max_concession):
                 tag = "!?"
-        else:
+        elif style == "brilliant":
             # Brilliant (!!): strictly sound sacrifice (concession <= 20 cp) in non-trivial position
             is_winning_mate = res.score_mate is not None and res.score_mate > 0
             qualifies_brilliant = (
@@ -322,6 +375,41 @@ def select_styled_move(
                 composite = 500.0 + 0.45 * reply_gap_cp + tactical_bonus - 2.0 * concession
             else:
                 composite = -2.0 * concession + 0.05 * reply_gap_cp
+        elif style == "solid":
+            # Rock-Solid Defensive Fortress: minimize volatility/reply swings, avoid sacrifices,
+            # reward castling/king safety and clean piece simplification.
+            solid_bonus = 0.0
+            if "king_safety_castle" in motifs:
+                solid_bonus += 55.0
+            if "queen_trade" in motifs:
+                solid_bonus += 45.0
+            elif "piece_trade" in motifs:
+                solid_bonus += 25.0
+            if is_sac:
+                solid_bonus -= 80.0
+            # Penalize sharp tactical variance (high reply_gap) and eval concession
+            composite = solid_bonus - 0.30 * reply_gap_cp - 2.5 * concession
+            if not is_sac and concession <= solid_max_concession_cp and reply_gap_cp <= 120:
+                tag = "solid"
+        else:
+            # Endgame Sorcery: steer toward technical endgames (Queen trades, piece liquidation,
+            # passed pawn creation/advances, active king) while keeping practical squeeze pressure.
+            eg_bonus = 0.0
+            if "queen_trade" in motifs:
+                eg_bonus += 80.0
+            elif "piece_trade" in motifs:
+                eg_bonus += 35.0
+            if "passed_pawn_push" in motifs:
+                eg_bonus += 55.0
+            if "active_king" in motifs:
+                eg_bonus += 40.0
+            if is_sac:
+                eg_bonus -= 30.0
+            # Reward subtle practical squeeze (capped at 150 cp so we don't chase wild traps)
+            squeeze = min(150, reply_gap_cp) * 0.20
+            composite = eg_bonus + squeeze - 1.8 * concession
+            if eg_bonus >= 35.0 and concession <= endgame_max_concession_cp:
+                tag = "endgame"
 
         scored_candidates.append(
             MoveCandidate(
