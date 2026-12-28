@@ -178,6 +178,7 @@
       <span class="pill">Style First, Strength Second</span>
       <span class="pill">11 Classical Dials</span>
       <span class="pill">4 Sparring Modes</span>
+      <span class="pill">Any-Engine Tricky &amp; Brilliant Layer</span>
       <span class="pill">100% Read-Only DB Safe</span>
     </div>
   </header>
@@ -240,7 +241,7 @@
             </tr>
             <tr>
               <td style="padding: 8px 10px;"><strong>Verify tuned engine matches unseen games</strong></td>
-              <td style="padding: 8px 10px; color: var(--muted);">Play dozens of slow sparring games &amp; <span style="color: #f85149; font-weight: 600;">eyeball rolling results</span></td>
+              <td style="padding: 8px 10px; color: var(--muted);">Play dozens of slow sparring games &amp; <span style="color: #f85149; font-weight: 600;">eyeballs rolling to get results (smh hours)</span></td>
               <td style="padding: 8px 10px; color: var(--green);"><strong>Instant holdout check</strong> (raw-cp gap, Top-1%, Top-3%)</td>
             </tr>
           </tbody>
@@ -319,6 +320,32 @@
     </section>
 
     <section class="card">
+      <h2><span class="dot" style="background: var(--amber);"></span>Feature 5: Any-Engine Tricky (<code>!?</code>) &amp; Brilliant (<code>!!</code>) Repertoires &amp; Sparring</h2>
+      <p class="subtitle"><strong>What the user gets:</strong> Turn <em>any</em> UCI chess engine—our tuned Classical Stockfish, Stockfish 18/19 NNUE, or Dragon by Komodo—into a trap-setting <strong>Trickster</strong> or tournament-prep <strong>Brilliant</strong> move selector and counter-book builder.</p>
+      <p>Instead of training a special neural network, this layer sits right on top of any engine's top 4 candidate moves (<code>MultiPV = 4</code>) and scores each move in four quick steps:</p>
+      <ol class="steps">
+        <li><strong>Ask for Top 4 Ideas:</strong> Asks your chosen engine for its 4 best candidate moves (always keeping forced checkmates and automatically throwing out real blunders worse than <code>−350 cp</code>).</li>
+        <li><strong>Spot Tactical Sparks:</strong> Scans the board in less than a millisecond for real human weapons—<strong>forks</strong>, <strong>discovered attacks</strong>, <strong>checks</strong>, <strong>mate threats</strong>, and <strong>material sacrifices</strong>.</li>
+        <li><strong>Test the "Only-Move Trap" (Reply Fragility):</strong> Plays each candidate move on a scratch board and checks the opponent's <strong>best 2 replies</strong>. If Reply #1 saves them and Reply #2 loses huge material, that huge gap means the move is a nasty practical trap.</li>
+        <li><strong>Pick by Style (or Save to Book):</strong>
+          <div class="grid-2" style="margin-top: 10px;">
+            <div class="mini-card">
+              <h3>Tricky Mode (<code>!?</code> — Boris Trapsky Style)</h3>
+              <p>Willing to give up a tiny bit of computer perfection (scaled to your Elo—tighter at 2200+, sharper below 1800) to maximize the opponent's trap gap and tactical headaches.</p>
+            </div>
+            <div class="mini-card">
+              <h3>Brilliant Mode (<code>!!</code> — Tournament Prep)</h3>
+              <p>Only picks a sacrifice when it is <strong>objectively sound</strong> (within <code>20 cp</code> of the best computer move) in a real fight. If no sound bomb exists, it safely plays the best move—never blundering just to look flashy.</p>
+            </div>
+          </div>
+        </li>
+      </ol>
+      <div class="callout">
+        <strong>Two ways to use it:</strong> Plug it into <strong>Mode 3 (Anti-Player Repertoire)</strong> to build a custom <code>.bin</code> + PGN book packed with tricky traps or sound brilliancies aimed at an opponent's weakest openings—or run it live in DeepScout Sparring to practice defending against traps at your exact Elo.
+      </div>
+    </section>
+
+    <section class="card">
       <h2><span class="dot" style="background: var(--amber);"></span>Three Under-the-Hood Safeguards</h2>
       <div class="grid-3">
         <div class="mini-card">
@@ -344,6 +371,7 @@
         <li><strong>Anti-Player Repertoire:</strong> Scan an opponent's history to uncover their lowest win-rate opening branches and generate an engine-checked counter-playbook.</li>
         <li><strong>Anti-Player Emulator:</strong> Instantly invert an opponent's 3-axis style profile—turning wild attackers against a stone-wall simplifier, or forcing peaceful grinders into sharp tactical fights.</li>
         <li><strong>3-Axis Style Fingerprint &amp; Confidence Meter:</strong> Separate <em>Sacrifice Appetite</em>, <em>Positional Pressure</em>, and <em>Equal-Game Trade Rate</em> at a glance, automatically damped when game counts are small.</li>
+        <li><strong>Any-Engine Tricky (<code>!?</code>) &amp; Brilliant (<code>!!</code>) Layer:</strong> Wrap <em>any</em> UCI engine (Classical HCE or NNUE) with a <code>MultiPV=4</code> + reply-fragility move selector to inject narrow-defense traps or sound sacrifices into sparring and Mode 3 counter-repertoires.</li>
       </ul>
     </section>
   </main>
