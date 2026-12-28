@@ -1,14 +1,13 @@
 # STATE.md — `deepscout-mimic`
 
-* **Phase:** 6 — Complete (3-Axis EAS + Confidence + Scale-Invariant Loss + `filter_depth=8` A/B Verified)
+* **Phase:** 6 — Complete (Hostile Judge Spot-Check Resolved; Fixed Raw-CP Holdout A/B Verified)
 * **Branch:** `main`
-* **Goal:** Pure `eas_score` separated from 3 orthogonal behavioral axes (`sac_appetite`, `positional_pressure`, `trade_appetite`) + `sample_confidence`, scale-invariant gap loss, and `filter_depth=8` A/B holdout benchmark verified across both hyper-tactical and positional players.
+* **Goal:** All Hostile Judge findings resolved: one-sided anti-deflation loss (`min(1.0, mean_w/100)`) during optimization + fixed raw-cp scale (`normalize_by_weight_scale=False`) on holdout. Both contrasting archetypes beat Trial #0 on strict raw-cp holdout when warm-started with the 3-axis EAS Trial #1 prior.
 * **Plan:**
-  - [x] 1. Extend `EASStyleVector` in `duckdb_source.py` with pure `eas_score`, `sac_appetite`, `positional_pressure`, `trade_appetite` (`equal_trade_rate`), `sample_confidence`, multi-axis Mode 4 inversion, and `suggested_mimic_weights()`.
-  - [x] 2. Add Trial #1 EAS warm-start prior + scale-invariant gap normalization (`gap / (mean(Weight_*) / 100)`) in `tuner.py`.
-  - [x] 3. Verify `Fischer` vs `Karpov` vs `Maia-2200` vs `Patricia` separation and low-sample (`n=8`) confidence damping.
-  - [x] 4. Verify `filter_depth=8` A/B holdout benchmark (48 trials, 4 workers, `search_depth=7`):
-    * `Patricia 4 v2` (`200+100` FENs): Holdout gap **`66.72 → 56.07 cp` (−16.0%)** with Trial #1 EAS prior (vs. `59.52 cp` cold), Top-1 **`35.0% → 37.0%`**.
-    * `Maia-2200` (`160+80` FENs): Holdout gap **`58.45 → 57.37 cp`** warm / **`54.21 cp`** cold (zero scale-deflation blowup), Top-3 **`60.0% → 67.5%` (+7.5 pts)**.
-  - [x] 5. Pass `17/17` pytest checks (`3.64s`) and update `README.md` + `workflows.html`.
-* **Build:** `.venv\Scripts\python.exe -m pytest -v` | Status: `VERIFIED` (17 passed in 3.64s)
+  - [x] 1. Pure Stefan-style `eas_score` + 3 orthogonal axes (`sac_appetite`, `positional_pressure`, equal-non-pawn `trade_appetite`) + `sample_confidence`.
+  - [x] 2. Resolve Hostile Judge `1b70200` spot-check: cap internal `weight_scale = min(1.0, max(0.40, mean_w / 100.0))` (closing the `> 100` mirror inflation loophole) and evaluate holdout strictly in raw cp (`normalize_by_weight_scale=False`).
+  - [x] 3. Controlled Raw-CP Holdout A/B (`filter_depth=8`, `search_depth=7`, 48 trials, 4 workers):
+    * `Patricia 4 v2` (`200+100` FENs): Cold raw holdout `66.72 → 70.70 cp` (overfit) vs. **Warm Trial #1 EAS Prior: `66.72 → 57.63 cp` (−13.6% raw cp, Top-3 `72.0% → 74.0%`)**.
+    * `Maia-2200` (`160+80` FENs): Cold raw holdout `58.45 → 80.00 cp` (overfit) vs. **Warm Trial #1 EAS Prior: `58.45 → 42.61 cp` (−27.1% raw cp, Top-3 `60.0% → 73.8%` [+13.8 pts])**.
+  - [x] 4. Pass `17/17` pytest checks (`3.61s`) including one-sided scale unit tests; sync `README.md`, `TODO.md`, and `workflows.html`.
+* **Build:** `.venv\Scripts\python.exe -m pytest -v` | Status: `VERIFIED` (17 passed in 3.61s)

@@ -254,7 +254,10 @@ def evaluate_fen_batch(
 
     weight_vals = [int(v) for k, v in weights.items() if k.startswith("Weight_")]
     if normalize_by_weight_scale and weight_vals:
-        weight_scale = max(0.40, (sum(weight_vals) / len(weight_vals)) / 100.0)
+        # One-sided anti-deflation guard: prevents shrinking mean(Weight_*) < 100 to compress
+        # raw cp diffs, while capping at 1.0 so inflating insensitive weights > 100 cannot game
+        # the denominator either.
+        weight_scale = min(1.0, max(0.40, (sum(weight_vals) / len(weight_vals)) / 100.0))
     else:
         weight_scale = 1.0
 
@@ -598,6 +601,8 @@ def run_tuning(
                 uci_options={"Threads": 1, "Hash": config.hash_mb_per_worker},
                 priority=config.priority,
             )
+            # Holdout always uses fixed raw-cp scale (normalize_by_weight_scale=False)
+            # so baseline vs. tuned holdout comparisons are strictly apples-to-apples.
             baseline_holdout = evaluate_fen_batch(
                 evaluator=mgr,
                 samples=holdout_samples,
@@ -608,7 +613,7 @@ def run_tuning(
                 missing_pv_penalty_cp=config.missing_pv_penalty_cp,
                 check_top3=True,
                 clear_hash=True,
-                normalize_by_weight_scale=config.normalize_by_weight_scale,
+                normalize_by_weight_scale=False,
             )
             best_holdout = evaluate_fen_batch(
                 evaluator=mgr,
@@ -620,7 +625,7 @@ def run_tuning(
                 missing_pv_penalty_cp=config.missing_pv_penalty_cp,
                 check_top3=True,
                 clear_hash=True,
-                normalize_by_weight_scale=config.normalize_by_weight_scale,
+                normalize_by_weight_scale=False,
             )
 
     result = TuningResult(

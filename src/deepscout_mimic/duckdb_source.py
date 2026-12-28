@@ -810,7 +810,7 @@ def compute_eas_vector(player_name: str, games: Sequence[GameRecord]) -> EASStyl
     raw_sac_app = 38.0 + min(42.0, sac_rate * 45.0) + min(20.0, gambit_rate * 28.0)
     sac_appetite = round(max(0.0, min(100.0, raw_sac_app)), 2)
 
-    # 3. Orthogonal Axis B: positional_pressure (aggression without hanging pieces)
+    # 3. Orthogonal Axis B: positional_pressure (board-space pawn advances, enemy-camp piece incursions, checks, and decisiveness)
     if pressure_moves_total > 0:
         storm_r = pawn_storm_pushes / pressure_moves_total
         incur_r = enemy_camp_incursions / pressure_moves_total
@@ -828,7 +828,7 @@ def compute_eas_vector(player_name: str, games: Sequence[GameRecord]) -> EASStyl
     )
     positional_pressure = round(max(0.0, min(100.0, raw_pos_press)), 2)
 
-    # 4. Orthogonal Axis C: trade_appetite (equal-material middlegame trade selectivity)
+    # 4. Orthogonal Axis C: trade_appetite (equal non-pawn material middlegame trade selectivity)
     raw_trade_app = 50.0 + (equal_trade_rate - 0.060) * 550.0
     trade_appetite = round(max(0.0, min(100.0, raw_trade_app)), 2)
 

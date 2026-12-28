@@ -233,3 +233,40 @@ def test_three_axis_eas_confidence_damping_and_warm_start_prior() -> None:
     assert mimic_simp["Weight_Trades"] > 105
     assert mimic_att["Weight_KingAttack"] > 115
     assert all(w % 5 == 0 for w in mimic_att.values())
+
+    # Verify one-sided anti-deflation guard: mean > 100 must NOT discount gap; mean < 100 MUST rescale up
+    from deepscout_mimic.duckdb_source import MiddlegameSample
+    from deepscout_mimic.engine_manager import AnalysisResult
+    from deepscout_mimic.tuner import evaluate_fen_batch
+
+    b = chess.Board()
+    sample = MiddlegameSample(
+        game_id="g1",
+        fen=b.fen(),
+        player_move_uci="g2g4",
+        fullmove_number=12,
+        piece_count=32,
+        zobrist_hash=0,
+    )
+
+    class FixedRawGapEval:
+        def reconfigure(self, options: dict, clear_hash: bool = True) -> None:
+            pass
+
+        def analyze(self, board: chess.Board, depth_limit: int = 0, time_limit: float = 0.0, multipv: int = 1, root_moves=None):
+            mv = root_moves[0] if root_moves else chess.Move.from_uci("e2e4")
+            cp = 50 if root_moves else 100  # raw gap = 50 cp
+            return [AnalysisResult(move=mv, pv=[mv], score_cp=cp, score_mate=None, depth=6)]
+
+    ev = FixedRawGapEval()
+    # Inflated weights (mean=170) with normalize_by_weight_scale=True must NOT get a denominator discount (stays 50.0)
+    inflated = evaluate_fen_batch(ev, [sample], {"Weight_Pawns": 170}, depth=6, early_stop_enabled=False, normalize_by_weight_scale=True)
+    assert inflated.mean_gap_cp == pytest.approx(50.0)
+
+    # Deflated weights (mean=50) with normalize_by_weight_scale=True get rescaled up (50 / 0.50 = 100.0)
+    deflated = evaluate_fen_batch(ev, [sample], {"Weight_Pawns": 50}, depth=6, early_stop_enabled=False, normalize_by_weight_scale=True)
+    assert deflated.mean_gap_cp == pytest.approx(100.0)
+
+    # Holdout mode (normalize_by_weight_scale=False) always reports fixed raw cp (50.0)
+    raw_holdout = evaluate_fen_batch(ev, [sample], {"Weight_Pawns": 50}, depth=6, early_stop_enabled=False, normalize_by_weight_scale=False)
+    assert raw_holdout.mean_gap_cp == pytest.approx(50.0)
