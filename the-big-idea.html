@@ -1,0 +1,313 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>The Big Idea — deepscout-mimic</title>
+  <style>
+    :root {
+      --bg: #0d1117;
+      --surface: #161b22;
+      --surface-2: #1f2630;
+      --border: #30363d;
+      --text: #e6edf3;
+      --muted: #8b949e;
+      --accent: #58a6ff;
+      --accent-soft: rgba(88, 166, 255, 0.14);
+      --green: #3fb950;
+      --amber: #d29922;
+      --purple: #a371f7;
+      --rose: #f778ba;
+      --cyan: #39c5cf;
+      --radius: 12px;
+      --sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    }
+
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      background: var(--bg);
+      color: var(--text);
+      font-family: var(--sans);
+      line-height: 1.6;
+    }
+
+    header {
+      padding: 36px 24px 28px;
+      border-bottom: 1px solid var(--border);
+      background: linear-gradient(180deg, #131923 0%, var(--bg) 100%);
+      text-align: center;
+    }
+    header h1 {
+      margin: 0;
+      font-size: clamp(1.8rem, 4vw, 2.5rem);
+      letter-spacing: -0.02em;
+    }
+    header p {
+      margin: 10px auto 0;
+      max-width: 680px;
+      color: var(--muted);
+      font-size: 1.05rem;
+    }
+    .pill-row {
+      margin-top: 16px;
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: center;
+      gap: 8px;
+    }
+    .pill {
+      font-size: 0.78rem;
+      font-weight: 600;
+      padding: 4px 11px;
+      border-radius: 999px;
+      border: 1px solid rgba(88, 166, 255, 0.35);
+      background: var(--accent-soft);
+      color: var(--accent);
+    }
+
+    main {
+      max-width: 1040px;
+      margin: 0 auto;
+      padding: 28px 20px 64px;
+      display: flex;
+      flex-direction: column;
+      gap: 24px;
+    }
+
+    section.card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 24px 26px;
+    }
+    section.card h2 {
+      margin: 0 0 8px;
+      font-size: 1.32rem;
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+    .subtitle {
+      margin: 0 0 14px;
+      color: var(--muted);
+      font-size: 0.95rem;
+    }
+    .dot {
+      width: 11px;
+      height: 11px;
+      border-radius: 50%;
+      flex-shrink: 0;
+    }
+
+    .grid-3 {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+      gap: 14px;
+      margin-top: 14px;
+    }
+    .grid-2 {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+      gap: 14px;
+      margin-top: 14px;
+    }
+    .mini-card {
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 14px 16px;
+    }
+    .mini-card h3 {
+      margin: 0 0 6px;
+      font-size: 0.98rem;
+      color: #fff;
+    }
+    .mini-card p {
+      margin: 0;
+      font-size: 0.88rem;
+      color: #c9d1d9;
+    }
+
+    ol.steps, ul.bullets {
+      margin: 10px 0 0;
+      padding-left: 20px;
+    }
+    ol.steps li, ul.bullets li {
+      margin-bottom: 8px;
+      font-size: 0.94rem;
+      color: #d0d7de;
+    }
+    code {
+      background: #0b0f14;
+      border: 1px solid var(--border);
+      border-radius: 5px;
+      padding: 1px 6px;
+      font-size: 0.86em;
+      color: var(--cyan);
+    }
+
+    .callout {
+      margin-top: 14px;
+      padding: 13px 16px;
+      border-radius: 10px;
+      background: rgba(63, 185, 80, 0.1);
+      border: 1px solid rgba(63, 185, 80, 0.35);
+      color: #d2f8d8;
+      font-size: 0.92rem;
+    }
+
+    footer {
+      text-align: center;
+      color: var(--muted);
+      font-size: 0.84rem;
+      padding-bottom: 32px;
+    }
+    footer a {
+      color: var(--accent);
+      text-decoration: none;
+    }
+    footer a:hover { text-decoration: underline; }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>The Big Idea: <code>deepscout-mimic</code></h1>
+    <p>Plain-English guide to how we clone a chess player's style, build their opening playbook, expose their weak lines, and create their worst-nightmare sparring partner.</p>
+    <div class="pill-row">
+      <span class="pill">Style First, Strength Second</span>
+      <span class="pill">11 Classical Dials</span>
+      <span class="pill">4 Sparring Modes</span>
+      <span class="pill">100% Read-Only DB Safe</span>
+    </div>
+  </header>
+
+  <main>
+    <section class="card">
+      <h2><span class="dot" style="background: var(--accent);"></span>Why "Classical" Chess Instead of a Black-Box Neural Net?</h2>
+      <p>Modern chess engines use giant neural networks (NNUE) rated 3500+ Elo. They play almost perfect alien chess, which makes them <strong>terrible at imitating real humans</strong>: you cannot reach inside a million neural weights and turn a dial labeled <em>"play more pawn storms"</em> or <em>"stop trading queens."</em></p>
+      <p><code>deepscout-mimic</code> takes the <strong>final, strongest version of Classical Stockfish</strong> (before neural nets took over) and adds <strong>11 human-style dials</strong> from <code>0</code> to <code>200</code> (where <code>100</code> is normal Stockfish):</p>
+      <div class="grid-3">
+        <div class="mini-card">
+          <h3>Board Control Dials</h3>
+          <p>Pawns, Space, Mobility (piece activity), Passed Pawns, and Initiative.</p>
+        </div>
+        <div class="mini-card">
+          <h3>Tactical Dials</h3>
+          <p>Threats, King Attack (attacking <em>your</em> king), and King Defense (protecting <em>its own</em> king).</p>
+        </div>
+        <div class="mini-card">
+          <h3>Piece &amp; Trading Dials</h3>
+          <p>Knights, Bishops, and Trades (simplify into an endgame vs. keep the board messy).</p>
+        </div>
+      </div>
+      <div class="callout">
+        After tuning those 11 dials to match <strong>how</strong> someone thinks, we use Stockfish's built-in <strong>Elo limiter</strong> (<code>1350–2850</code>) to cap <strong>how strong</strong> it plays. <strong>Style first, strength second.</strong>
+      </div>
+    </section>
+
+    <section class="card">
+      <h2><span class="dot" style="background: var(--cyan);"></span>The Foundation: 3-Axis Style Fingerprint (Instant, Zero Engine Needed)</h2>
+      <p class="subtitle">Before running any heavy engine math, <code>deepscout-mimic</code> scans a player's past games in less than a second and scores their personality on three separate <code>0–100</code> sliders (plus a classic EAS Aggressiveness Score).</p>
+      <div class="grid-2">
+        <div class="mini-card">
+          <h3>1. Sacrifice Appetite (0–100)</h3>
+          <p>Do they happily give up a pawn or piece to launch an attack? Separates gamblers like Tal or Morphy from careful players.</p>
+        </div>
+        <div class="mini-card">
+          <h3>2. Positional Pressure (0–100)</h3>
+          <p>Even without sacrificing material, do they push pawns down the board, invade your half with pieces, and hunt for checks? Separates Fischer-style pressure from quiet defenders.</p>
+        </div>
+        <div class="mini-card">
+          <h3>3. Trade Appetite (0–100)</h3>
+          <p>When the game is dead even, do they swap off pieces toward a clean endgame, or refuse trades to keep tension? Separates endgame grinders like Karpov from street-fighters.</p>
+        </div>
+        <div class="mini-card">
+          <h3>4. Confidence Meter (0–100%)</h3>
+          <p>Tracks how many games we have and how consistent the player is. With only <strong>8 games</strong> of a local club rival, the system keeps dials gentle instead of overreacting to flukes.</p>
+        </div>
+      </div>
+    </section>
+
+    <section class="card">
+      <h2><span class="dot" style="background: var(--accent);"></span>Feature 1: Player Emulator — "Clone How They Think"</h2>
+      <p class="subtitle"><strong>What the user gets:</strong> A custom chess engine that makes the same kinds of middlegame decisions as a specific Grandmaster, online rival, or even yourself.</p>
+      <ol class="steps">
+        <li><strong>Pick "Crossroads" Positions:</strong> Skips obvious opening moves and forced recaptures, pulling ~200 real middlegame positions with <strong>2 to 4 reasonable choices</strong>—moments where personality actually shows.</li>
+        <li><strong>Smart Starting Guess (Warm-Start):</strong> Trial #0 tests normal Stockfish (<code>100</code> on everything). Trial #1 starts at the player's <strong>3-Axis Style Fingerprint</strong> instead of guessing blind.</li>
+        <li><strong>Score the "Decision Gap":</strong> The optimizer (<strong>Rustuna</strong>) tests dozens of dial combinations across your CPU cores, checking how much the engine prefers its own favorite move over the human's actual move. Closer to <strong>0</strong> = closer match.</li>
+        <li><strong>Final Exam on Unseen Games (Holdout Test):</strong> Tests the winning dials on <strong>80–100 brand-new positions from different games</strong> the tuner never saw, proving it learned the style rather than memorizing practice questions.</li>
+      </ol>
+    </section>
+
+    <section class="card">
+      <h2><span class="dot" style="background: var(--green);"></span>Feature 2: Player Repertoire — "Clone Their Opening Playbook"</h2>
+      <p class="subtitle"><strong>What the user gets:</strong> A ready-to-play opening book (<code>.bin</code>) plus an optional study PGN that plays the target player's exact openings at realistic frequencies.</p>
+      <ul class="bullets">
+        <li>Scans the first ~12 moves of all their games.</li>
+        <li>Merges identical board positions even if moves happened in a different order (<strong>Zobrist hashing</strong>—a fingerprint for a chessboard).</li>
+        <li>Weights each move by how often they actually play it (e.g., <code>1. e4</code> 80% of the time, <code>1. d4</code> 20%).</li>
+      </ul>
+    </section>
+
+    <section class="card">
+      <h2><span class="dot" style="background: var(--rose);"></span>Feature 3: Anti-Player Repertoire — "Target Their Worst Openings"</h2>
+      <p class="subtitle"><strong>What the user gets:</strong> A prep opening book built for <em>you</em> to steer a specific opponent straight into the lines where they lose the most.</p>
+      <ul class="bullets">
+        <li>Checks every opening position where <strong>you</strong> (their opponent) get to pick the direction.</li>
+        <li>Ranks branches by the target player's <strong>lowest win rate</strong> (e.g., 65% vs. Ruy Lopez, 30% vs. Caro-Kann).</li>
+        <li>Optionally double-checks weak spots with the engine so it never recommends an unsound trap.</li>
+        <li>Exports a playable <code>.bin</code> book + annotated study PGN highlighting their soft spots.</li>
+      </ul>
+    </section>
+
+    <section class="card">
+      <h2><span class="dot" style="background: var(--purple);"></span>Feature 4: Anti-Player Emulator — "Build Their Kryptonite"</h2>
+      <p class="subtitle"><strong>What the user gets:</strong> An instant sparring partner engineered to make a specific player uncomfortable—built in under a second with zero tuning wait.</p>
+      <div class="grid-2">
+        <div class="mini-card">
+          <h3>Facing a Wild Attacker?</h3>
+          <p>Builds a <strong>Prophylactic Grinder</strong>: cranked-up King Defense, solid Pawns, and higher Trade preference to vacuum their attacking pieces off the board.</p>
+        </div>
+        <div class="mini-card">
+          <h3>Facing a Calm Endgame Trader?</h3>
+          <p>Builds a <strong>Sharp Attacking Challenger</strong>: refuses equal trades (<code>Trades &lt; 100</code>), keeps pieces on the board, and cranks up Initiative and King Attack.</p>
+        </div>
+      </div>
+    </section>
+
+    <section class="card">
+      <h2><span class="dot" style="background: var(--amber);"></span>Three Under-the-Hood Safeguards</h2>
+      <div class="grid-3">
+        <div class="mini-card">
+          <h3>Anti-Shrink Guard</h3>
+          <p>Prevents the optimizer from cheating by turning every dial down toward zero to make all move scores look identical.</p>
+        </div>
+        <div class="mini-card">
+          <h3>Early-Stop Speed Boost</h3>
+          <p>Aborts clearly bad dial guesses after the first 20% of test positions, so 48–60 trials finish in roughly <strong>10 seconds</strong>.</p>
+        </div>
+        <div class="mini-card">
+          <h3>Read-Only Database Safety</h3>
+          <p>Reads DeepScout game databases strictly in read-only mode, so preparing can never lock or corrupt saved games.</p>
+        </div>
+      </div>
+    </section>
+
+    <section class="card">
+      <h2><span class="dot" style="background: var(--green);"></span>Ready-to-Paste Feature Sheet Bullets</h2>
+      <ul class="bullets">
+        <li><strong>Player Emulator:</strong> Train a custom classical engine on any player's games so it mirrors their real middlegame instincts, capped to their exact Elo (<code>1350–2850</code>).</li>
+        <li><strong>Player Repertoire:</strong> Auto-build a frequency-accurate opening book (<code>.bin</code> + PGN) so your sparring bot plays your opponent's exact favorite lines at realistic odds.</li>
+        <li><strong>Anti-Player Repertoire:</strong> Scan an opponent's history to uncover their lowest win-rate opening branches and generate an engine-checked counter-playbook.</li>
+        <li><strong>Anti-Player Emulator:</strong> Instantly invert an opponent's 3-axis style profile—turning wild attackers against a stone-wall simplifier, or forcing peaceful grinders into sharp tactical fights.</li>
+        <li><strong>3-Axis Style Fingerprint &amp; Confidence Meter:</strong> Separate <em>Sacrifice Appetite</em>, <em>Positional Pressure</em>, and <em>Equal-Game Trade Rate</em> at a glance, automatically damped when game counts are small.</li>
+      </ul>
+    </section>
+  </main>
+
+  <footer>
+    <code>deepscout-mimic</code> · See also <a href="workflows.html">Interactive Feature Workflows</a>
+  </footer>
+</body>
+</html>
